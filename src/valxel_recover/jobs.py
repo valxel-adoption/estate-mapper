@@ -69,8 +69,27 @@ DEFAULT_REPO_WORKERS = 3
 DEFAULT_MAX_IN_FLIGHT = 16
 
 
+def token_for(url: str, credentials: dict[str, str]) -> str | None:
+    """The job's token for a repo URL: keyed "<host>/<org>" ("github.com/acme-orders")."""
+    rest = url.removeprefix("https://").split("/")
+    return credentials.get(f"{rest[0]}/{rest[1]}") if len(rest) > 2 else None
+
+
 def new_job(scope: list[RepoScope], data_class: str = "general") -> Job:
     return Job(job_id=uuid.uuid4().hex[:12], scope=scope, data_class=data_class)
+
+
+def fail_interrupted(store) -> int:
+    """Jobs a previous process left mid-run: nothing will finish them, so say so. Call when a store is
+    opened, before this process starts any job. Their finished extracts stay cached, so the next
+    job over the same repos only pays for what's left."""
+    n = 0
+    for job in store.list_jobs():
+        if job.stage not in (JobStage.DONE, JobStage.FAILED):
+            job.stage, job.error, job.updated_at = JobStage.FAILED, "interrupted: Recover restarted mid-job", utcnow()
+            store.save_job(job)
+            n += 1
+    return n
 
 
 def repo_name(scope: RepoScope) -> str:
@@ -141,14 +160,19 @@ class Runner:
             job.updated_at = utcnow()
             self.store.save_job(job)
 
-    def run(self, job: Job, runtime: Iterable[RuntimeFact] = ()) -> Job:
+    def run(self, job: Job, runtime: Iterable[RuntimeFact] = (), credentials: dict[str, str] | None = None) -> Job:
+        """Recover every repo in the job's scope. `credentials` ("github.com/<org>" -> a read-only token
+        minted for this job) are used to clone and are never stored."""
         lock = threading.Lock()
         job.repos = {repo_name(s): JobStage.QUEUED for s in job.scope}
         self._update(job, lock, JobStage.DISCOVER)
         failures: dict[str, str] = {}
         parallel = max(1, min(self.repo_workers, len(job.scope)))
         with tempfile.TemporaryDirectory(dir=self.workdir) as tmp, ThreadPoolExecutor(max_workers=parallel) as pool:
-            running = {pool.submit(self._run_repo, job, scope, Path(tmp), lock): scope for scope in job.scope}
+            running = {
+                pool.submit(self._run_repo, job, scope, Path(tmp), lock, credentials or {}): scope
+                for scope in job.scope
+            }
             for done in as_completed(running):
                 name = repo_name(running[done])
                 try:
@@ -189,16 +213,23 @@ class Runner:
             self.rejoin()
         return removed
 
-    def _local(self, scope: RepoScope, tmp: Path) -> Path:
+    def _local(self, scope: RepoScope, tmp: Path, credentials: dict[str, str] | None = None) -> Path:
         if scope.repo.startswith("https://"):
             dest = tmp / uuid.uuid4().hex[:8]
-            return clone(scope.repo, dest, None if scope.commit == "HEAD" else scope.commit)
+            return clone(
+                scope.repo,
+                dest,
+                None if scope.commit == "HEAD" else scope.commit,
+                token=token_for(scope.repo, credentials or {}),
+            )
         path = Path(scope.repo).expanduser().resolve()
         if not (path / ".git").exists():
             raise ValueError(f"{scope.repo} is not a git repository")
         return path
 
-    def _run_repo(self, job: Job, scope: RepoScope, tmp: Path, lock: threading.Lock) -> None:
+    def _run_repo(
+        self, job: Job, scope: RepoScope, tmp: Path, lock: threading.Lock, credentials: dict[str, str] | None = None
+    ) -> None:
         name, source = repo_name(scope), repo_source(scope)
         known = self.store.get_snapshot(name)
         if known is not None and known.source != source:
@@ -208,7 +239,7 @@ class Runner:
             )
         self._update(job, lock, JobStage.DISCOVER, repo=name)
         lessons = self.lessons(name) if self.lessons is not None else []
-        path = self._local(scope, tmp)
+        path = self._local(scope, tmp, credentials)
         commit = resolve_commit(path, scope.commit)
         entries = ls_tree(path, commit)
         with blobs(path) as reader:
@@ -271,6 +302,8 @@ class Runner:
                     job.counts.output_tokens += w.tokens_out
                     job.counts.batches += len(w.batches)
                     job.counts.mapped += 1
+                    job.updated_at = utcnow()  # a heartbeat: the tool treats a job that stops changing as stalled
+                    self.store.save_job(job)
                     if w.audited:
                         job.counts.audit_sampled += 1
                         job.counts.audit_claims += w.audited

@@ -341,7 +341,8 @@ def draft(
             d,
             {
                 "id": d,
-                "organization": c.repo.split("/", 1)[0] if "/" in c.repo else None,
+                "org": c.repo.split("/", 1)[0] if "/" in c.repo else None,
+                "level": "L0",  # Recover never raises a domain: its owner sets the level in the tool
                 "repos": {},
                 "components": [],
                 "depends_on": {},
@@ -390,7 +391,12 @@ def draft(
             if any(e["status"] == status for e in merged)
         }
 
-    for dm in domains.values():
+    from .levels import level_report
+
+    supports = level_report(store, None, prefix, overrides, owners_as_domains)["domains"]
+    for d, dm in domains.items():
+        # The highest level the recovered record supports: evidence for the owner choosing a level.
+        dm["record_supports"] = (supports.get(d) or {}).get("record_supports")
         dm["repos"] = [{"repo": r, "commit": c} for r, c in sorted(dm["repos"].items())]
         dm["components"] = sorted(dm["components"])
         dm["depends_on"] = dict(sorted(dm["depends_on"].items()))

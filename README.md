@@ -217,6 +217,8 @@ valxel-recover feedback export-evals --governance ../payments-governance --sourc
 # The jobs API and the MCP tools
 export VALXEL_RECOVER_API_KEY=... VALXEL_RECOVER_REPO_ROOT=/srv/repos
 valxel-recover serve --store /var/lib/recover --live
+# Served for the Valxel tool: one store per workspace under the root (X-Valxel-Workspace)
+valxel-recover serve --store /var/lib/recover --live --per-workspace
 valxel-recover mcp --store /var/lib/recover --programs /srv/estate-governance
 ```
 
@@ -225,11 +227,18 @@ the call graph between them in well under a second.
 
 ## Jobs API
 
-All routes but `/healthz` need `Authorization: Bearer $VALXEL_RECOVER_API_KEY`.
+All routes but `/healthz` need `Authorization: Bearer $VALXEL_RECOVER_API_KEY`: the tool's own key for
+this service, kept in its secret store. Served with `--per-workspace`, every request also names its
+workspace in `X-Valxel-Workspace`; each workspace has its own store, so one customer's jobs, graph and
+drafts are never read through another's.
+
+The Valxel tool starts and approves recoveries (ADR 0016 in agentic-sdlc): a person approves which
+repos are read, the tool mints a read-only token per org for the job, and the tool writes the
+drafts it gets back to Git. Recover itself writes nothing to GitHub when the tool drives it.
 
 | Route | Does |
 | --- | --- |
-| `POST /v1/jobs` | Start a job: `{"scope": [{"repo": "<path or https URL>", "commit": "HEAD"}], "data_class": "general", "runtime": [...]}`. Returns 202 with the job |
+| `POST /v1/jobs` | Start a job: `{"scope": [{"repo": "<path or https URL>", "commit": "HEAD"}], "data_class": "general", "runtime": [...], "credentials": {"github.com/<org>": "<read-only token>"}}`. Returns 202 with the job. Credentials go to git through its environment, only to clone, and are never stored, logged or returned |
 | `GET /v1/jobs/{id}` | The job's stage (`queued`, `discover`, `reduce`, `done`, `failed`), each repo's own stage (`discover`, `plan`, `map`, `reduce`, `done`, `failed`), and counts: units, cached, mapped, valid, needs review, model calls, tokens |
 | `GET /v1/jobs/{id}/inventory` | What Discover found per repo |
 | `GET /v1/jobs/{id}/extracts?status=needs_review` | Extracts, with their facts and validation errors; the adoption gate shows `needs_review` first |
@@ -240,7 +249,8 @@ All routes but `/healthz` need `Authorization: Bearer $VALXEL_RECOVER_API_KEY`.
 | `GET /v1/estate/coverage` | Repos in the graph and their commits; unresolved calls inside the estate (waiting on a repo not recovered yet, or code Recover can't read) and third-party hosts |
 | `POST /v1/estate/runtime` | Add runtime facts and rejoin; facts about components not recovered yet are kept until they are |
 | `DELETE /v1/estate/repos/{repo}` | Take a retired repo out of the estate and rejoin |
-| `POST /v1/estate/catalog/draft` | Draft every domain's map entry and catalog: `{"prefix", "overrides", "existing"}` |
+| `POST /v1/estate/catalog/draft` | Draft every domain's map entry and catalog: `{"prefix", "overrides", "existing"}`. Map entries carry `org`, `level: L0` (an owner raises it, in the tool) and `record_supports` (the highest level the recovered record supports) |
+| `GET /v1/estate/plan?domain=&program=&path=&level=` | A domain's draft modernization plan: brief and packages in order. A draft: the tool turns its packages into a program's steps, approved at the program's G1-P |
 | `POST /v1/readiness` | The readiness report: `{"repo", "components"?, "head"?, "catalog"?, "adapter"?}` |
 | `GET /v1/query/external?of=` | External systems and their users; with a component, its external dependencies; with a system, its users |
 | `GET /v1/query/capabilities?q=` | Components that already do something |

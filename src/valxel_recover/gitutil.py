@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import os
 import re
 import subprocess
 from collections.abc import Iterator
@@ -113,8 +115,10 @@ def top_authors(repo: Path, commit: str, limit: int = 3) -> list[str]:
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
-def clone(url: str, dest: Path, rev: str | None = None) -> Path:
-    """A shallow, blob-filtered clone of an https repo. Only https URLs are accepted."""
+def clone(url: str, dest: Path, rev: str | None = None, token: str | None = None) -> Path:
+    """A shallow, blob-filtered clone of an https repo. Only https URLs are accepted. `token` (a
+    read-only token the Valxel tool minted for this job and these repos) goes to git through its
+    environment, never in the URL or on the command line, and is scrubbed from any error."""
     if not _HTTPS_REPO.match(url):
         raise GitError("only https repository URLs are accepted")
     if rev and (not _REV.match(rev) or rev.startswith("-")):
@@ -129,10 +133,23 @@ def clone(url: str, dest: Path, rev: str | None = None) -> Path:
     else:
         args = ["git", "clone", "--quiet", "--filter=blob:none", "--depth", "1"]
         steps = [[*args, *(["--branch", rev] if rev else []), "--", url, str(dest)]]
+    env = None
+    if token:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        env = {
+            **os.environ,
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "http.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
+        }
     for args in steps:
-        proc = subprocess.run(args, capture_output=True, check=False)
+        proc = subprocess.run(args, capture_output=True, check=False, env=env)
         if proc.returncode != 0:
-            raise GitError(f"clone failed: {proc.stderr.decode(errors='replace').strip()[:300]}")
+            err = proc.stderr.decode(errors="replace")
+            if token:
+                err = err.replace(token, "***")
+            raise GitError(f"clone failed: {err.strip()[:300]}")
     return dest
 
 

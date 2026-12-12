@@ -170,6 +170,11 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
     serve.add_argument("--live", action="store_true")
+    serve.add_argument(
+        "--per-workspace",
+        action="store_true",
+        help="for the Valxel tool: --store is a root, with one store per workspace (X-Valxel-Workspace)",
+    )
 
     mcp = sub.add_parser("mcp", help="serve the read-only MCP tools over stdio")
     mcp.add_argument("--store", required=True)
@@ -354,8 +359,13 @@ def main(argv: list[str] | None = None) -> int:
 
         from .api import create_app
 
-        store = _store(args.store)
-        app = create_app(store, Runner(store, _client(args.live)))
+        if args.per_workspace:
+            from .api import Workspaces
+
+            app = create_app(workspaces=Workspaces(Path(args.store), lambda st: Runner(st, _client(args.live))))
+        else:
+            store = _store(args.store)
+            app = create_app(store, Runner(store, _client(args.live)))
         uvicorn.run(app, host=args.host, port=args.port)
         return 0
 
