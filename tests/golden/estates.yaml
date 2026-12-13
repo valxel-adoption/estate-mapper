@@ -12,3 +12,18 @@
 - name: oracle-samples
   url: https://github.com/oracle-samples/db-sample-schemas.git
   commit: 6660bad68c07bd143430ace58565b3f727e17263
+# Added for the recovery test corpus: Java EE (EJB, JMS, message-driven beans), a polyglot demo with
+# languages Recover doesn't parse (Elixir, PHP, Rust, Ruby, C++), Django with GraphQL, and a COBOL
+# and CICS estate Recover can't read at all (every file must still be counted, with a reason).
+- name: daytrader7
+  url: https://github.com/WASdev/sample.daytrader7.git
+  commit: 643d04c100f75898003b5c98cde6b5f5015c613a
+- name: opentelemetry-demo
+  url: https://github.com/open-telemetry/opentelemetry-demo.git
+  commit: bc82e79f8e7224c4604e9f6bf1df2d81cd471d73
+- name: saleor
+  url: https://github.com/saleor/saleor.git
+  commit: 7131a970fdf1170822d2a31ff88b7366e0ac6266
+- name: carddemo
+  url: https://github.com/aws-samples/aws-mainframe-modernization-carddemo.git
+  commit: 59cc6c2fd7ebd7ef7925cad552a01a4b8b6e4d5e

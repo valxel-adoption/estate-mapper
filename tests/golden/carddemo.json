@@ -1,0 +1,23 @@
+{
+ "components": [
+  "(repo) (unknown)"
+ ],
+ "edges": [],
+ "unresolved": [
+  "(repo) [procedure] carddemo.transact.bkup",
+  "(repo) [procedure] carddemo.transact.daly",
+  "(repo) [procedure] m2.carddemo.tranrept",
+  "(repo) [procedure] pgm",
+  "(repo) [procedure] proc"
+ ],
+ "shared_tables": {},
+ "procedures": [],
+ "files": {
+  "not code": 153,
+  "unread code .cbl": 44,
+  "unread code .cpy": 62,
+  "unread code .jcl": 55,
+  "mapped": 6,
+  "unread code .sh": 9
+ }
+}

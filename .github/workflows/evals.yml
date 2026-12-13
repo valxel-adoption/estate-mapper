@@ -1,0 +1,69 @@
+name: evals
+# Scores the map prompt and model on the labelled eval set (evals/cases) whenever what the model is
+# asked, how its answer is checked, or the cases themselves change.
+#   cases:  every case file loads and is well formed (no model).
+#   live:   the confirmed cases through the LLM gateway, gated on recall and precision. It runs only
+#           when the repository has the gateway's URL and key as secrets, and passes with a notice
+#           while no case is confirmed yet.
+on:
+  pull_request:
+    paths:
+      - "src/valxel_recover/__init__.py"   # PROMPT_VERSION, SCHEMA_VERSION
+      - "src/valxel_recover/extract.py"
+      - "src/valxel_recover/validate.py"
+      - "src/valxel_recover/review.py"
+      - "src/valxel_recover/evals.py"
+      - "evals/**"
+      - ".github/workflows/evals.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e .
+      - name: Every case is well formed
+        run: |
+          valxel-recover eval > report.json
+          python - <<'EOF'
+          import json
+          r = json.load(open("report.json"))
+          bad = [c["id"] + ": " + "; ".join(c["errors"]) for c in r["per_case"] if not c["valid"]]
+          assert not bad, "malformed eval cases:\n" + "\n".join(bad)
+          print(f"{len(r['per_case'])} cases, {r['confirmed']} confirmed")
+          EOF
+
+  live:
+    runs-on: ubuntu-latest
+    needs: cases
+    env:
+      VALXEL_LLM_GATEWAY_URL: ${{ secrets.VALXEL_LLM_GATEWAY_URL }}
+      VALXEL_LLM_GATEWAY_API_KEY: ${{ secrets.VALXEL_LLM_GATEWAY_API_KEY }}
+      MIN_RECALL: "0.8"
+      MIN_PRECISION: "0.8"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e .
+      - name: Confirmed cases through the gateway
+        run: |
+          if [ -z "$VALXEL_LLM_GATEWAY_URL" ] || [ -z "$VALXEL_LLM_GATEWAY_API_KEY" ]; then
+            echo "::notice::No gateway secrets in this repository: the live eval was skipped"
+            exit 0
+          fi
+          if ! grep -qE '^status: confirmed' evals/cases/*.yaml; then
+            echo "::notice::No confirmed eval case yet: confirm labels (status: confirmed) to gate prompt changes"
+            exit 0
+          fi
+          valxel-recover eval --live --confirmed-only --min-recall "$MIN_RECALL" --min-precision "$MIN_PRECISION"

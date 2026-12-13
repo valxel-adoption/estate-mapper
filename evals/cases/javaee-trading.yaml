@@ -1,0 +1,52 @@
+id: javaee-trading
+status: proposed  # an agent drafted these labels; a person sets confirmed after checking them
+files:
+  trade-ejb/src/main/java/com/acme/trade/OrderBrokerMDB.java: |
+    package com.acme.trade;
+
+    import javax.ejb.ActivationConfigProperty;
+    import javax.ejb.EJB;
+    import javax.ejb.MessageDriven;
+    import javax.jms.JMSException;
+    import javax.jms.Message;
+    import javax.jms.MessageListener;
+    import javax.jms.TextMessage;
+
+    @MessageDriven(activationConfig = {
+        @ActivationConfigProperty(propertyName = "destinationLookup", propertyValue = "jms/OrderQueue"),
+        @ActivationConfigProperty(propertyName = "destinationType", propertyValue = "javax.jms.Queue")
+    })
+    public class OrderBrokerMDB implements MessageListener {
+        private static final int MAX_SHARES_PER_ORDER = 10_000;
+
+        @EJB
+        private LedgerLocal ledger;
+
+        public void onMessage(Message message) {
+            try {
+                String[] parts = ((TextMessage) message).getText().split(",");
+                long orderId = Long.parseLong(parts[0]);
+                int shares = Integer.parseInt(parts[1]);
+                if (shares <= 0 || shares > MAX_SHARES_PER_ORDER) {
+                    ledger.reject(orderId, "share count out of range");
+                    return;
+                }
+                if (ledger.cashFor(orderId) < ledger.costOf(orderId)) {
+                    ledger.reject(orderId, "insufficient funds");
+                    return;
+                }
+                ledger.complete(orderId);
+            } catch (JMSException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+expect:
+  endpoints: []
+  outbound_calls: ["topic jms/OrderQueue"]
+  decisions:
+    - {file: trade-ejb/src/main/java/com/acme/trade/OrderBrokerMDB.java, quote: "shares <= 0 || shares > MAX_SHARES_PER_ORDER"}
+    - {file: trade-ejb/src/main/java/com/acme/trade/OrderBrokerMDB.java, quote: "ledger.cashFor(orderId) < ledger.costOf(orderId)"}
+  risks:
+    - {file: trade-ejb/src/main/java/com/acme/trade/OrderBrokerMDB.java, quote: "String[] parts = ((TextMessage) message).getText().split(\",\");"}
+  capabilities: ["Complete a queued trade order"]

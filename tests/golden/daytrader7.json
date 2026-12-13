@@ -1,0 +1,26 @@
+{
+ "components": [
+  "(repo) (service)",
+  "daytrader-ee7 (service)",
+  "daytrader-ee7-ejb (library)",
+  "daytrader-ee7-web (service)"
+ ],
+ "edges": [
+  "daytrader-ee7 -> daytrader-ee7-ejb [module] net.wasdev.wlp.sample:daytrader-ee7-ejb",
+  "daytrader-ee7 -> daytrader-ee7-web [module] net.wasdev.wlp.sample:daytrader-ee7-web",
+  "daytrader-ee7-web -> daytrader-ee7-ejb [ejb] TradeSLSBBean",
+  "daytrader-ee7-web -> daytrader-ee7-ejb [ejb] java:app/daytrader-ee7-ejb/TradeSLSBBean!com.ibm.websphere.samples.daytrader.ejb3.TradeSLSBLocal",
+  "daytrader-ee7-web -> daytrader-ee7-ejb [ejb] java:app/daytrader-ee7-ejb/TradeSLSBBean!com.ibm.websphere.samples.daytrader.ejb3.TradeSLSBRemote",
+  "daytrader-ee7-web -> daytrader-ee7-ejb [ejb] java:comp/env/ejb/TradeSLSBBean",
+  "daytrader-ee7-web -> daytrader-ee7-ejb [ejb] java:comp/env/ejb/TradeSLSBBeanRemote",
+  "daytrader-ee7-web -> daytrader-ee7-ejb [module] net.wasdev.wlp.sample:daytrader-ee7-ejb"
+ ],
+ "unresolved": [],
+ "shared_tables": {},
+ "procedures": [],
+ "files": {
+  "not code": 255,
+  "mapped": 112,
+  "unread code .jcl": 3
+ }
+}

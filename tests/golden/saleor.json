@@ -1,0 +1,28 @@
+{
+ "components": [
+  "(repo) (service)",
+  ".devcontainer (service)"
+ ],
+ "edges": [
+  "(repo) -> external:sdk:gcp [sdk] gcp",
+  "(repo) -> external:sdk:stripe [sdk] stripe"
+ ],
+ "unresolved": [
+  "(repo) [http] DELETE https://foo",
+  "(repo) [http] GET https://foo",
+  "(repo) [http] HEAD https://foo",
+  "(repo) [http] PATCH https://foo",
+  "(repo) [http] POST https://foo",
+  "(repo) [http] PUT https://foo"
+ ],
+ "shared_tables": {},
+ "procedures": [],
+ "files": {
+  "not code": 342,
+  "mapped": 2541,
+  "unread code .sh": 2,
+  "empty": 309,
+  "test": 1545,
+  "too large": 2
+ }
+}
