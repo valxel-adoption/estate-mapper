@@ -1,0 +1,60 @@
+id: django-catalog
+status: proposed  # an agent drafted these labels; a person sets confirmed after checking them
+files:
+  catalog/models.py: |
+    from django.db import models
+
+
+    class Product(models.Model):
+        sku = models.CharField(max_length=32, unique=True)
+        price = models.DecimalField(max_digits=10, decimal_places=2)
+        discontinued = models.BooleanField(default=False)
+
+        class Meta:
+            db_table = "catalog_product"
+  catalog/views.py: |
+    import requests
+    from django.http import JsonResponse
+    from django.views.decorators.http import require_GET, require_POST
+
+    from .models import Product
+
+    MAX_DISCOUNT = 0.30
+
+
+    @require_GET
+    def product(request, sku):
+        p = Product.objects.get(sku=sku)
+        stock = requests.get(f"http://inventory/stock/{sku}", timeout=2).json()
+        return JsonResponse({"sku": p.sku, "price": str(p.price), "in_stock": stock["available"] > 0})
+
+
+    @require_POST
+    def reprice(request, sku):
+        p = Product.objects.get(sku=sku)
+        if p.discontinued:
+            return JsonResponse({"error": "discontinued"}, status=409)
+        discount = float(request.POST["discount"])
+        if discount > MAX_DISCOUNT:
+            return JsonResponse({"error": "discount above the cap"}, status=422)
+        p.price = p.price * (1 - discount)
+        p.save()
+        return JsonResponse({"price": str(p.price)})
+  catalog/urls.py: |
+    from django.urls import path
+
+    from . import views
+
+    urlpatterns = [
+        path("products/<str:sku>/", views.product),
+        path("products/<str:sku>/reprice", views.reprice),
+    ]
+expect:
+  endpoints: ["GET /products/{sku}/", "POST /products/{sku}/reprice"]
+  outbound_calls: ["http http://inventory/stock/{param}", "table catalog_product"]
+  decisions:
+    - {file: catalog/views.py, quote: "if p.discontinued:"}
+    - {file: catalog/views.py, quote: "if discount > MAX_DISCOUNT:"}
+  risks:
+    - {file: catalog/views.py, quote: "p.price = p.price * (1 - discount)"}
+  capabilities: ["Look up a product with its stock", "Reprice a product"]

@@ -1,0 +1,40 @@
+id: tsql-fulfilment
+status: proposed  # an agent drafted these labels; a person sets confirmed after checking them
+files:
+  db/Sales/usp_AllocateOrder.sql: |
+    CREATE OR ALTER PROCEDURE Sales.usp_AllocateOrder
+        @OrderID INT
+    AS
+    BEGIN
+        SET NOCOUNT ON;
+        DECLARE @MinMarginPercent DECIMAL(5, 2) = 12.50;
+
+        IF EXISTS (SELECT 1 FROM Sales.Orders WHERE OrderID = @OrderID AND IsCancelled = 1)
+            THROW 50001, 'The order was cancelled.', 1;
+
+        IF EXISTS (
+            SELECT 1
+            FROM Sales.OrderLines AS ol
+            JOIN Warehouse.StockItems AS si ON si.StockItemID = ol.StockItemID
+            WHERE ol.OrderID = @OrderID
+              AND (ol.UnitPrice - si.UnitCost) / ol.UnitPrice * 100 < @MinMarginPercent)
+            THROW 50002, 'A line is below the minimum margin.', 1;
+
+        UPDATE Warehouse.StockHoldings
+        SET QuantityOnHand = QuantityOnHand - ol.Quantity
+        FROM Warehouse.StockHoldings AS sh
+        JOIN Sales.OrderLines AS ol ON ol.StockItemID = sh.StockItemID
+        WHERE ol.OrderID = @OrderID;
+
+        EXEC Sales.usp_NotifyPicker @OrderID = @OrderID;
+    END;
+expect:
+  endpoints: []
+  outbound_calls: ["table Sales.Orders", "table Sales.OrderLines", "table Warehouse.StockItems",
+                   "table Warehouse.StockHoldings", "procedure Sales.usp_NotifyPicker"]
+  decisions:
+    - {file: db/Sales/usp_AllocateOrder.sql, quote: "IsCancelled = 1"}
+    - {file: db/Sales/usp_AllocateOrder.sql, quote: "(ol.UnitPrice - si.UnitCost) / ol.UnitPrice * 100 < @MinMarginPercent"}
+  risks:
+    - {file: db/Sales/usp_AllocateOrder.sql, quote: "SET QuantityOnHand = QuantityOnHand - ol.Quantity"}
+  capabilities: ["Allocate stock to an order"]

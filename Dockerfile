@@ -9,6 +9,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
+# The eval set and its triggers: the release's live gate runs them from this image (evals/README.md).
+COPY evals ./evals
 RUN pip install --no-cache-dir ".[service,live]"
 
 USER recover

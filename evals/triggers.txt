@@ -1,0 +1,8 @@
+# What steers the map model, relative to the image's /app: when any of these differ between the running
+# and the proposed image, the release runs the confirmed cases through a gateway (evals/README.md).
+src/valxel_recover/__init__.py
+src/valxel_recover/extract.py
+src/valxel_recover/validate.py
+src/valxel_recover/review.py
+src/valxel_recover/evals.py
+evals/cases/*.yaml

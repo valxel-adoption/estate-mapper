@@ -1,0 +1,42 @@
+name: evals
+# Checks the labelled eval set (evals/cases) whenever what the model is asked, how its answer is
+# checked, or the cases themselves change: every case file loads and is well formed. No model here:
+# the confirmed cases are scored through a gateway only after merge, when a release of this image is
+# proposed, in the tools staging plane through staging's own gateway (platform-foundation
+# gitops/apps/release-evals; evals/README.md). This repository holds no gateway URL or key.
+on:
+  pull_request:
+    paths:
+      - "src/valxel_recover/__init__.py"   # PROMPT_VERSION, SCHEMA_VERSION
+      - "src/valxel_recover/extract.py"
+      - "src/valxel_recover/validate.py"
+      - "src/valxel_recover/review.py"
+      - "src/valxel_recover/evals.py"
+      - "evals/**"
+      - ".github/workflows/evals.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e .
+      - name: Every case is well formed
+        run: |
+          valxel-recover eval > report.json
+          python - <<'EOF'
+          import json
+          r = json.load(open("report.json"))
+          bad = [c["id"] + ": " + "; ".join(c["errors"]) for c in r["per_case"] if not c["valid"]]
+          assert not bad, "malformed eval cases:\n" + "\n".join(bad)
+          print(f"{len(r['per_case'])} cases, {r['confirmed']} confirmed")
+          EOF
+
