@@ -24,13 +24,18 @@ risks (only a model finds those), so its scores there are 0 by design.
 
 Cases from owners' corrections are added with `valxel-recover feedback export-evals`.
 
-## In CI
+## In CI, and at release
 
 `.github/workflows/evals.yml` runs on every pull request that changes what the model is asked
-(`PROMPT_VERSION`, `extract.py`), how its answer is checked (`validate.py`, `review.py`), or the cases.
-It checks every case is well formed, then, when the repository has `VALXEL_LLM_GATEWAY_URL` and
-`VALXEL_LLM_GATEWAY_API_KEY` as secrets, runs the confirmed cases through the gateway and fails below
-0.8 recall or precision. Until a case is confirmed, the live job passes with a notice.
+(`PROMPT_VERSION`, `extract.py`), how its answer is checked (`validate.py`, `review.py`), or the cases,
+and checks every case is well formed. It calls no model and this repository holds no gateway key.
+
+The live gate runs after merge. The published image carries the cases (`/app/evals`); when a release
+moves its pin, the tools staging plane fingerprints the files in `evals/triggers.txt` in the running
+and the proposed images and, when they differ, runs the confirmed cases through staging's own gateway
+(`valxel-recover eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8`). The release PR
+shows the result; below 0.8 it fails unless the person merging writes `Eval waiver: <reason>`
+(platform-foundation `gitops/apps/release-evals`). Until a case is confirmed, there is nothing to gate.
 
 ## What the cases cover
 
