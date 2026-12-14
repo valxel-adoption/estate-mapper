@@ -111,12 +111,15 @@ class PostgresStore:
             row = c.execute("SELECT body FROM recover_records WHERE kind = %s AND key = %s", (kind, key)).fetchone()
         return row[0] if row else None
 
+    _ALL = {  # every query _all runs: fixed text, values only as parameters
+        "": "SELECT body FROM recover_records WHERE kind = %s ORDER BY key",
+        "keys": "SELECT body FROM recover_records WHERE kind = %s AND key = ANY(%s) ORDER BY key",
+        "prefix": "SELECT body FROM recover_records WHERE kind = %s AND key LIKE %s ORDER BY key",
+    }
+
     def _all(self, kind: str, where: str = "", args: tuple = ()) -> list[Any]:
         with self._tx() as c:
-            rows = c.execute(
-                f"SELECT body FROM recover_records WHERE kind = %s {where} ORDER BY key",  # noqa: S608
-                (kind, *args),
-            ).fetchall()
+            rows = c.execute(self._ALL[where], (kind, *args)).fetchall()
         return [r[0] for r in rows]
 
     @contextmanager
@@ -214,7 +217,7 @@ class PostgresStore:
         keys = self._get("job_extracts", job_id) or []
         if not keys:
             return []
-        found = {b["cache_key"]: b for b in self._all("extract", "AND key = ANY(%s)", (keys,))}
+        found = {b["cache_key"]: b for b in self._all("extract", "keys", (keys,))}
         return [ExtractRecord.model_validate(found[k]) for k in keys if k in found]
 
     def link_extracts(self, job_id: str, cache_keys: list[str]) -> None:
@@ -229,7 +232,7 @@ class PostgresStore:
         self._put("inventory", f"{job_id}|{inv.repo}", inv.model_dump(mode="json"))
 
     def inventories(self, job_id: str) -> list[RepoInventory]:
-        return [RepoInventory.model_validate(b) for b in self._all("inventory", "AND key LIKE %s", (f"{job_id}|%",))]
+        return [RepoInventory.model_validate(b) for b in self._all("inventory", "prefix", (f"{job_id}|%",))]
 
     def put_snapshot(self, snap: RepoSnapshot) -> None:
         self._put("snapshot", snap.repo, snap.model_dump(mode="json"))
