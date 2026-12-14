@@ -52,10 +52,20 @@ class Estate:
 
 
 class Workspaces:
-    """One store and runner per workspace, under one root: the tool's tenants never share a graph."""
+    """One store and runner per workspace: the tool's tenants never share a graph. The store is a
+    directory under `root` (FileStore, one pod), or `make_store(workspace)`: PostgresStore, which any
+    pod can serve."""
 
-    def __init__(self, root: Path, make_runner: Callable[[Store], Runner]) -> None:
-        self.root, self.make_runner = root, make_runner
+    def __init__(
+        self,
+        root: Path | None,
+        make_runner: Callable[[Store], Runner],
+        *,
+        make_store: Callable[[str], Store] | None = None,
+    ) -> None:
+        if root is None and make_store is None:
+            raise ValueError("Workspaces needs a root or make_store")
+        self.root, self.make_runner, self.make_store = root, make_runner, make_store
         self._open: dict[str, Estate] = {}
         self._lock = threading.Lock()
 
@@ -67,7 +77,7 @@ class Workspaces:
                 from .jobs import fail_interrupted
                 from .store import FileStore
 
-                store = FileStore(self.root / workspace)
+                store = self.make_store(workspace) if self.make_store else FileStore(self.root / workspace)
                 fail_interrupted(store)
                 self._open[workspace] = Estate(store, self.make_runner(store))
             return self._open[workspace]

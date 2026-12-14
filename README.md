@@ -219,6 +219,8 @@ export VALXEL_RECOVER_API_KEY=... VALXEL_RECOVER_REPO_ROOT=/srv/repos
 valxel-recover serve --store /var/lib/recover --live
 # Served for the Valxel tool: one store per workspace under the root (X-Valxel-Workspace)
 valxel-recover serve --store /var/lib/recover --live --per-workspace
+# In the tool's cluster: the store in Postgres, so any pod serves any workspace
+VALXEL_RECOVER_DATABASE_URL=postgresql://... valxel-recover serve --live
 valxel-recover mcp --store /var/lib/recover --programs /srv/estate-governance
 ```
 
@@ -231,6 +233,18 @@ All routes but `/healthz` need `Authorization: Bearer $VALXEL_RECOVER_API_KEY`: 
 this service, kept in its secret store. Served with `--per-workspace`, every request also names its
 workspace in `X-Valxel-Workspace`; each workspace has its own store, so one customer's jobs, graph and
 drafts are never read through another's.
+
+In the tool's cluster the store is Postgres (`VALXEL_RECOVER_DATABASE_URL`, `store_pg.py`), so
+Recover is stateless and the tool runs as many pods as it has recoveries (none when idle):
+
+- **Workspaces apart:** every record carries its workspace, and row-level security (forced, so the
+  table's owner is bound too) shows a transaction only the workspace it names. The login must not be
+  a superuser or bypass row-level security; Recover refuses to start if it is.
+- **Locks across pods:** a repo's snapshot and a workspace's estate graph are written under Postgres
+  advisory locks, so two pods recovering the same estate take turns.
+- **A pod that stops:** the pod running a job holds a lease on it, renewed while it runs. A job whose
+  lease ran out is failed as interrupted when it's next read; the tool retries it with a fresh token
+  (tokens are never stored), and every extract finished before is reused.
 
 The Valxel tool starts and approves recoveries (ADR 0016 in agentic-sdlc): a person approves which
 repos are read, the tool mints a read-only token per org for the job, and the tool writes the

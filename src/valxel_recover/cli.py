@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -166,7 +167,12 @@ def main(argv: list[str] | None = None) -> int:
     ready.add_argument("--adapter", help="YAML describing the repo's deployment adapter")
 
     serve = sub.add_parser("serve", help="serve the jobs API")
-    serve.add_argument("--store", required=True)
+    serve.add_argument("--store", help="a directory: FileStore (one pod)")
+    serve.add_argument(
+        "--database",
+        default=os.environ.get("VALXEL_RECOVER_DATABASE_URL", ""),
+        help="Postgres (default VALXEL_RECOVER_DATABASE_URL): any pod serves any workspace; implies --per-workspace",
+    )
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
     serve.add_argument("--live", action="store_true")
@@ -359,7 +365,22 @@ def main(argv: list[str] | None = None) -> int:
 
         from .api import create_app
 
-        if args.per_workspace:
+        if args.database:
+            from .api import Workspaces
+            from .store_pg import PostgresStore, open_pool, pod_id
+
+            pool, owner = open_pool(args.database), pod_id()
+            app = create_app(
+                workspaces=Workspaces(
+                    None,
+                    lambda st: Runner(st, _client(args.live)),
+                    make_store=lambda ws: PostgresStore(pool, ws, owner=owner),
+                )
+            )
+        elif not args.store:
+            print("serve needs --store or --database", file=sys.stderr)
+            return 2
+        elif args.per_workspace:
             from .api import Workspaces
 
             app = create_app(workspaces=Workspaces(Path(args.store), lambda st: Runner(st, _client(args.live))))

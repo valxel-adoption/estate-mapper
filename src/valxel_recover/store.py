@@ -4,8 +4,9 @@ There is one graph per estate, not one per job: each repo keeps its latest snaps
 graph is rebuilt from all of them whenever a repo is recovered, forgotten or runtime facts arrive.
 
 `InMemoryStore` serves tests and one-off runs; `FileStore` keeps the same records as JSON files in a
-directory, so a local re-run reuses every extract whose code hasn't changed. A Postgres store with
-the Phase 1 tables (jobs, extracts, system edges, runtime facts) follows when the service deploys.
+directory, so a local re-run reuses every extract whose code hasn't changed. `PostgresStore`
+(store_pg.py) keeps them in a database, so any Recover pod serves any workspace: the service's store.
+`lock(name)` serializes a repo's snapshot and the estate graph: within a process here, across pods there.
 Extracts are derived from the customer's code, so every store lives inside the customer's own
 installation; Valxel holds none of it."""
 
@@ -13,6 +14,8 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -37,6 +40,7 @@ class Store(Protocol):
     def runtime(self) -> list[RuntimeFact]: ...
     def save_estate(self, graph: SystemGraph) -> None: ...
     def get_estate(self) -> SystemGraph | None: ...
+    def lock(self, name: str) -> AbstractContextManager[None]: ...
 
 
 def _runtime_key(f: RuntimeFact) -> str:
@@ -53,6 +57,14 @@ class InMemoryStore:
         self.snaps: dict[str, RepoSnapshot] = {}
         self.runtime_facts: dict[str, RuntimeFact] = {}
         self.estate: SystemGraph | None = None
+        self._named: dict[str, threading.Lock] = {}
+
+    @contextmanager
+    def lock(self, name: str) -> Iterator[None]:
+        with self._lock:
+            held = self._named.setdefault(name, threading.Lock())
+        with held:
+            yield
 
     def save_job(self, job: Job) -> None:
         with self._lock:
