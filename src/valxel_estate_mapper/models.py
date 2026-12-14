@@ -1,4 +1,4 @@
-"""The records Recover produces. Every fact carries evidence that someone can check against the code."""
+"""The records Estate Mapper produces. Every fact carries evidence that someone can check against the code."""
 
 from __future__ import annotations
 
@@ -421,7 +421,7 @@ class EdgeKind(StrEnum):
 
 
 class ExternalSystem(BaseModel):
-    """Something the estate talks to that isn't one of its recovered components: a third-party API,
+    """Something the estate talks to that isn't one of its mapped components: a third-party API,
     a shared database, a queue manager, a mail or file server, a vendor SDK's service."""
 
     id: str  # "external:<kind>:<label>", e.g. external:http:api.stripe.com, external:database:oracle@db01/ledger
@@ -429,7 +429,7 @@ class ExternalSystem(BaseModel):
     label: str
     sources: list[str] = []  # code, config, sdk, runtime
     evidence: list[Evidence] = []
-    possibly: str | None = None  # a recovered component whose name the host starts with
+    possibly: str | None = None  # a mapped component whose name the host starts with
 
 
 class RuntimeStatus(StrEnum):
@@ -472,20 +472,20 @@ class SystemGraph(BaseModel):
 
 
 class RepoSnapshot(BaseModel):
-    """What the estate knows about one repo: its latest recovery. The estate graph is the join of
-    every repo's latest snapshot, so a batch recovered later links to batches recovered earlier."""
+    """What the estate knows about one repo: its latest mapping. The estate graph is the join of
+    every repo's latest snapshot, so a batch mapped later links to batches mapped earlier."""
 
     repo: str  # the repo's name in the estate: "owner/name" for https URLs, the directory name otherwise
-    source: str  # the URL or resolved path it was recovered from
+    source: str  # the URL or resolved path it was mapped from
     commit: str
     job_id: str
     data_class: str = "general"
-    recovered_at: datetime = Field(default_factory=utcnow)
+    mapped_at: datetime = Field(default_factory=utcnow)
     units: int = 0
     needs_review: int = 0
     owners: list[str] = []  # CODEOWNERS, else most frequent committers
-    components_discovered: list[str] = []  # every component in the repo, recovered or not yet
-    component_commits: dict[str, str] = {}  # component -> commit its summary was recovered at
+    components_discovered: list[str] = []  # every component in the repo, mapped or not yet
+    component_commits: dict[str, str] = {}  # component -> commit its summary was mapped at
     component_trees: dict[str, str] = {}  # component -> git tree of its directory at that commit
     test_files: dict[str, int] = {}  # component -> test files under its root
     declared: DeclaredContracts = Field(default_factory=lambda: DeclaredContracts())
@@ -506,7 +506,7 @@ class DeclaredContracts(BaseModel):
 class RepoScope(BaseModel):
     repo: str  # local path or clone URL
     commit: str = "HEAD"
-    # Only recover components under these paths (globs, from the repo root: "services/payments/**").
+    # Only map components under these paths (globs, from the repo root: "services/payments/**").
     # Empty means the whole repo. Components outside the scope keep what an earlier run found.
     paths: list[str] = []
 

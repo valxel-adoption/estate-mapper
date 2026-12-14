@@ -1,4 +1,4 @@
-"""A Recover job: Discover, plan, map with validation and retries, reduce, then rejoin the estate.
+"""A Estate Mapper job: Discover, plan, map with validation and retries, reduce, then rejoin the estate.
 
 The repos in a job run in parallel, each through its own stages, which the job records so the tool
 (or a person) can follow it through the jobs API. Every model call, from every repo and every job
@@ -7,9 +7,9 @@ estate is batched. Units whose cache key already has a valid extract are skipped
 a merge only pays for the code that changed. Batch submission replaces the live calls once the LLM
 gateway offers a batch API, with the same requests and validation.
 
-A job does not build a graph of its own. Each repo it recovers replaces that repo's snapshot, and
+A job does not build a graph of its own. Each repo it maps replaces that repo's snapshot, and
 the estate graph is rebuilt from every repo's latest snapshot. Calls into a repo that a later batch
-recovers stay unresolved until that batch finishes, and then resolve without any new model calls."""
+maps stay unresolved until that batch finishes, and then resolve without any new model calls."""
 
 from __future__ import annotations
 
@@ -89,7 +89,11 @@ def fail_interrupted(store) -> int:
     n = 0
     for job in store.list_jobs():
         if job.stage not in (JobStage.DONE, JobStage.FAILED):
-            job.stage, job.error, job.updated_at = JobStage.FAILED, "interrupted: Recover restarted mid-job", utcnow()
+            job.stage, job.error, job.updated_at = (
+                JobStage.FAILED,
+                "interrupted: Estate Mapper restarted mid-job",
+                utcnow(),
+            )
             store.save_job(job)
             n += 1
     return n
@@ -157,7 +161,7 @@ class Runner:
             self.store.save_job(job)
 
     def run(self, job: Job, runtime: Iterable[RuntimeFact] = (), credentials: dict[str, str] | None = None) -> Job:
-        """Recover every repo in the job's scope. `credentials` ("github.com/<org>" -> a read-only token
+        """Map every repo in the job's scope. `credentials` ("github.com/<org>" -> a read-only token
         minted for this job) are used to clone and are never stored."""
         lock = threading.Lock()
         job.repos = {repo_name(s): JobStage.QUEUED for s in job.scope}
@@ -174,14 +178,14 @@ class Runner:
                 try:
                     done.result()
                 except Exception as exc:
-                    log.exception("recover job %s: repo %s failed", job.job_id, name)
+                    log.exception("mapping job %s: repo %s failed", job.job_id, name)
                     failures[name] = f"{type(exc).__name__}: {exc}"[:300]
                     self._update(job, lock, JobStage.FAILED, repo=name)
         self._update(job, lock, JobStage.REDUCE)
         try:
             self.rejoin(runtime)
         except Exception as exc:
-            log.exception("recover job %s: estate join failed", job.job_id)
+            log.exception("mapping job %s: estate join failed", job.job_id)
             failures["estate"] = f"{type(exc).__name__}: {exc}"[:300]
         if failures:
             job.error = "; ".join(f"{k}: {v}" for k, v in sorted(failures.items()))[:1000]
@@ -196,7 +200,7 @@ class Runner:
                 self.store.add_runtime(facts)
             summaries = [s for snap in self.store.snapshots() for s in snap.summaries]
             # Runtime facts about components not in the estate yet are kept, and apply once both
-            # ends have been recovered.
+            # ends have been mapped.
             graph = join(summaries, resolve_runtime(summaries, self.store.runtime()))
             graph.built_at = utcnow()
             self.store.save_estate(graph)
@@ -230,7 +234,7 @@ class Runner:
         known = self.store.get_snapshot(name)
         if known is not None and known.source != source:
             raise ValueError(
-                f"the estate already has a repo named {name}, recovered from {known.source}; "
+                f"the estate already has a repo named {name}, mapped from {known.source}; "
                 "forget it first if this one replaces it"
             )
         self._update(job, lock, JobStage.DISCOVER, repo=name)

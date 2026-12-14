@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from valxel_recover.gitutil import GitError, blobs, ls_tree, resolve_commit
-from valxel_recover.inventory import find_components, inventory
-from valxel_recover.planner import cache_key, is_test_path, plan_units
+from valxel_estate_mapper.gitutil import GitError, blobs, ls_tree, resolve_commit
+from valxel_estate_mapper.inventory import find_components, inventory
+from valxel_estate_mapper.planner import cache_key, is_test_path, plan_units
 
 from .conftest import make_repo, write
 
@@ -119,7 +119,7 @@ def test_build_modules_are_components_when_nothing_else_marks_them(tmp_path):
 
 
 def test_coverage_accounts_for_every_file(tmp_path):
-    from valxel_recover.planner import coverage
+    from valxel_estate_mapper.planner import coverage
 
     repo = make_repo(
         tmp_path,

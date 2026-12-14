@@ -1,5 +1,5 @@
-# Reference estates whose recovered graphs are compared on every parser change (scripts/golden.py).
-# Pinned commits, so a change in the graph is a change in Recover, never in the estate.
+# Reference estates whose mapped graphs are compared on every parser change (scripts/golden.py).
+# Pinned commits, so a change in the graph is a change in Estate Mapper, never in the estate.
 - name: eshop
   url: https://github.com/dotnet/eShop.git
   commit: f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd
@@ -12,9 +12,9 @@
 - name: oracle-samples
   url: https://github.com/oracle-samples/db-sample-schemas.git
   commit: 6660bad68c07bd143430ace58565b3f727e17263
-# Added for the recovery test corpus: Java EE (EJB, JMS, message-driven beans), a polyglot demo with
-# languages Recover doesn't parse (Elixir, PHP, Rust, Ruby, C++), Django with GraphQL, and a COBOL
-# and CICS estate Recover can't read at all (every file must still be counted, with a reason).
+# Added for the mapping test corpus: Java EE (EJB, JMS, message-driven beans), a polyglot demo with
+# languages Estate Mapper doesn't parse (Elixir, PHP, Rust, Ruby, C++), Django with GraphQL, and a COBOL
+# and CICS estate Estate Mapper can't read at all (every file must still be counted, with a reason).
 - name: daytrader7
   url: https://github.com/WASdev/sample.daytrader7.git
   commit: 643d04c100f75898003b5c98cde6b5f5015c613a

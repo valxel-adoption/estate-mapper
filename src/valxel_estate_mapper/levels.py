@@ -1,9 +1,9 @@
-"""The level report: for each component and domain, which conformance levels the recovered record
+"""The level report: for each component and domain, which conformance levels the mapped record
 supports, and which controls the level demands that the code doesn't have yet.
 
-The record (what Recover knows) is complete for a level when every fact that level's work rests on
-has been recovered. Controls (tests above the floor, a flag client, a deploy adapter) are not
-recovered; agents build them when a domain climbs, and the report names the missing ones so they
+The record (what Estate Mapper knows) is complete for a level when every fact that level's work rests on
+has been mapped. Controls (tests above the floor, a flag client, a deploy adapter) are not
+mapped; agents build them when a domain climbs, and the report names the missing ones so they
 become the first pull requests. A domain's level is the lowest of its components', as in the target
 state.
 
@@ -51,7 +51,7 @@ def component_levels(
     out: dict[str, Any] = {}
     record, controls = [], []
     if not interfaces and not s.calls and not s.produces and not s.consumes:
-        record.append("no interfaces or calls found: the code may be in a language Recover doesn't read")
+        record.append("no interfaces or calls found: the code may be in a language Estate Mapper doesn't read")
     if not (s.owners or snap.owners):
         record.append("owners: no CODEOWNERS entry and no committers found")
     if interfaces and not model_caps:
@@ -63,7 +63,7 @@ def component_levels(
         record.append("build: no build file or Dockerfile found for this component")
     if inv is not None and not inv.ci:
         controls.append("CI that runs on pull requests")
-    controls.append("branch protection with required checks (check in the SCM; Recover can't see it)")
+    controls.append("branch protection with required checks (check in the SCM; Estate Mapper can't see it)")
     if not s.owners:
         controls.append("a CODEOWNERS entry for this component's directory")
     out["L1"] = _check(record, controls)
@@ -76,7 +76,7 @@ def component_levels(
     if untested:
         controls.append(f"tests calling {len(untested)} of {len(routes)} routes")
     if interfaces and not s.rules:
-        record.append("rules: no business rules recovered (needs a live run)")
+        record.append("rules: no business rules mapped (needs a live run)")
     consumed = {e.detail for e in graph.edges if e.source == me and e.kind == EdgeKind.HTTP}
     if consumed:
         controls.append(f"consumer contract tests for {len(consumed)} APIs it calls")
@@ -95,11 +95,11 @@ def component_levels(
     controls.append("a deployment adapter for the domain")
     out["L3"] = _check(record, controls)
 
-    out["L4"] = _check([], ["the template contract (checked by `valxel repos check`, not by Recover)"])
+    out["L4"] = _check([], ["the template contract (checked by `valxel repos check`, not by Estate Mapper)"])
 
     record, controls = [], []
     if interfaces and not s.rules:
-        record.append("rules: none recovered")
+        record.append("rules: none mapped")
     unknown = sorted(t for t, cs in graph.table_access.items() if cs.get(me) == "unknown")
     if unknown:
         record.append(f"table access: read or write unknown for {len(unknown)} tables (ORM entities)")

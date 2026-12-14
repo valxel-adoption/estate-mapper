@@ -6,12 +6,12 @@ import json
 
 import yaml
 
-from valxel_recover import catalog, cli
-from valxel_recover.extract import StubClient
-from valxel_recover.jobs import Runner, new_job
-from valxel_recover.models import EdgeKind, RepoScope, RuntimeFact, RuntimeStatus
-from valxel_recover.readiness import readiness
-from valxel_recover.store import InMemoryStore
+from valxel_estate_mapper import catalog, cli
+from valxel_estate_mapper.extract import StubClient
+from valxel_estate_mapper.jobs import Runner, new_job
+from valxel_estate_mapper.models import EdgeKind, RepoScope, RuntimeFact, RuntimeStatus
+from valxel_estate_mapper.readiness import readiness
+from valxel_estate_mapper.store import InMemoryStore
 
 from .conftest import write
 
@@ -25,7 +25,7 @@ paths:
 """
 
 
-def recovered(estate):
+def mapped(estate):
     store = InMemoryStore()
     runner = Runner(store, StubClient())
     runner.run(new_job([RepoScope(repo=str(estate["orders"])), RepoScope(repo=str(estate["platform"]))]))
@@ -48,7 +48,7 @@ def runtime_by_service_name():
 
 
 def test_runtime_facts_by_service_name_resolve_to_components(estate):
-    store, runner = recovered(estate)
+    store, runner = mapped(estate)
     graph = runner.rejoin(runtime_by_service_name())
     assert {e.runtime for e in graph.edges} == {RuntimeStatus.CONFIRMED}
     assert len(graph.edges) == 4  # the fact about an unknown service waits; it adds no edge
@@ -62,7 +62,7 @@ def test_domains_come_from_organizations():
 
 
 def test_draft_catalog_from_the_estate_graph(estate):
-    store, _ = recovered(estate)
+    store, _ = mapped(estate)
     result = catalog.draft(store, overrides=DOMAINS)
     assert result["domains"]["platform"]["depends_on"] == {"orders": 4}
     assert result["domains"]["orders"]["used_by"] == {"platform": 4}
@@ -87,7 +87,7 @@ def test_draft_catalog_from_the_estate_graph(estate):
 
 
 def test_a_redraft_keeps_owners_work_and_flags_changes(estate):
-    store, runner = recovered(estate)
+    store, runner = mapped(estate)
     first = catalog.draft(store, overrides=DOMAINS)["catalogs"]
     orders = first["orders"]
     orders["components"][0].update(status="approved", approved_by="@alice", summary="Takes orders", data_class="pii")
@@ -114,11 +114,11 @@ def test_a_redraft_keeps_owners_work_and_flags_changes(estate):
 
 
 def test_readiness_before_and_after_raising_the_repo(estate):
-    store, runner = recovered(estate)
+    store, runner = mapped(estate)
     report = readiness(store, "orders")
     assert report["ready"] is False
     assert by_status(report) == {
-        "recovered_and_fresh": "pass",
+        "mapped_and_fresh": "pass",
         "catalogued": "needs_input",
         "edges_seen_at_runtime": "fail",
         "safety_net": "fail",
@@ -135,7 +135,7 @@ def test_readiness_before_and_after_raising_the_repo(estate):
     runner.rejoin(runtime_by_service_name())
     entries = catalog.draft(store, overrides=DOMAINS)["catalogs"]["orders"]["components"]
     stale = readiness(store, "orders", catalog=entries, head="0" * 40)
-    assert by_status(stale)["recovered_and_fresh"] == "fail"
+    assert by_status(stale)["mapped_and_fresh"] == "fail"
     assert by_status(stale)["catalogued"] == "fail"  # drafts aren't approved
 
     entries[0]["status"] = "approved"
@@ -143,7 +143,7 @@ def test_readiness_before_and_after_raising_the_repo(estate):
     report = readiness(store, "orders", catalog=entries, adapter=adapter)
     assert report["ready"] is True, report
     assert by_status(report) == {
-        "recovered_and_fresh": "pass",
+        "mapped_and_fresh": "pass",
         "catalogued": "pass",
         "edges_seen_at_runtime": "pass",
         "safety_net": "warn",
@@ -155,13 +155,13 @@ def test_readiness_before_and_after_raising_the_repo(estate):
 
 
 def test_readiness_for_unknown_repos_and_components(estate):
-    store, _ = recovered(estate)
-    assert readiness(store, "nope")["first_tasks"] == ["run Recover on nope"]
+    store, _ = mapped(estate)
+    assert readiness(store, "nope")["first_tasks"] == ["run Estate Mapper on nope"]
     report = readiness(store, "platform", components=["platform/billing"])
     assert report["components"] == ["platform/billing"]
     import pytest
 
-    from valxel_recover.queries import NotFound
+    from valxel_estate_mapper.queries import NotFound
 
     with pytest.raises(NotFound, match="has no component ledger"):
         readiness(store, "platform", components=["ledger"])
@@ -196,7 +196,7 @@ def test_an_unused_method_on_a_used_path_is_not_flagged(estate):
             "orders/src/main/java/com/acme/orders/Admin.java": '@RestController class Admin { @PutMapping("/api/orders/{id}") O u(){return null;} }\n'
         },
     )
-    store, _ = recovered(estate)
+    store, _ = mapped(estate)
     items = next(c for c in readiness(store, "orders")["checks"] if c["check"] == "safety_net")["items"]
     assert any("GET /api/orders/{param} is used" in i for i in items)
     assert not any("PUT /api/orders/{param}" in i for i in items)

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from valxel_recover.extract import MapRequest, MapResponse, StubClient
-from valxel_recover.jobs import Runner, new_job
-from valxel_recover.models import EdgeKind, ExtractStatus, JobStage, RepoScope, RuntimeFact, RuntimeStatus
-from valxel_recover.store import FileStore, InMemoryStore
+from valxel_estate_mapper.extract import MapRequest, MapResponse, StubClient
+from valxel_estate_mapper.jobs import Runner, new_job
+from valxel_estate_mapper.models import EdgeKind, ExtractStatus, JobStage, RepoScope, RuntimeFact, RuntimeStatus
+from valxel_estate_mapper.store import FileStore, InMemoryStore
 
 from .conftest import write
 

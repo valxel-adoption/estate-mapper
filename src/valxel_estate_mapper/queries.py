@@ -1,7 +1,7 @@
-"""Questions agents and people ask of a recovered estate. The jobs API and the MCP tools both answer
+"""Questions agents and people ask of a mapped estate. The jobs API and the MCP tools both answer
 through these functions, so a console view and an agent's tool call never disagree.
 
-Answers come from the estate graph, the join of every repo's latest recovery, and every answer
+Answers come from the estate graph, the join of every repo's latest mapping, and every answer
 carries the evidence it rests on."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ class NotFound(LookupError):
 def estate_graph(store: Store) -> SystemGraph:
     graph = store.get_estate()
     if graph is None:
-        raise NotFound("nothing in the estate has been recovered yet")
+        raise NotFound("nothing in the estate has been mapped yet")
     return graph
 
 
@@ -126,16 +126,16 @@ def impact_of_change(store: Store, target: str, depth: int = 2) -> dict[str, Any
 
 
 def repo_status(store: Store, repo: str) -> dict[str, Any]:
-    """Whether a repo has been recovered: the base of conformance level L0."""
+    """Whether a repo has been mapped: the base of conformance level L0."""
     snap = store.get_snapshot(repo)
     if snap is None:
-        return {"repo": repo, "recovered": False}
+        return {"repo": repo, "mapped": False}
     return {
         "repo": repo,
-        "recovered": True,
+        "mapped": True,
         "job_id": snap.job_id,
         "commit": snap.commit,
-        "recovered_at": snap.recovered_at.isoformat(),
+        "mapped_at": snap.mapped_at.isoformat(),
         "components": [c.component for c in snap.summaries],
         "units": snap.units,
         "needs_review": snap.needs_review,
@@ -244,7 +244,7 @@ def findings(store: Store) -> dict[str, Any]:
 
 
 def coverage(store: Store) -> dict[str, Any]:
-    """What the estate graph covers so far: the repos recovered, the calls it cannot place yet (a
+    """What the estate graph covers so far: the repos mapped, the calls it cannot place yet (a
     later batch may resolve them), the external systems it found and what is reachable from outside."""
     graph = estate_graph(store)
     users: dict[str, set[str]] = {}
@@ -258,10 +258,10 @@ def coverage(store: Store) -> dict[str, Any]:
                 "repo": s.repo,
                 "commit": s.commit,
                 "job_id": s.job_id,
-                "recovered_at": s.recovered_at.isoformat(),
+                "mapped_at": s.mapped_at.isoformat(),
                 "components": len(s.summaries),
                 "components_discovered": len(s.components_discovered) or len(s.summaries),
-                "not_recovered_yet": sorted(set(s.components_discovered) - {c.component for c in s.summaries}),
+                "not_mapped_yet": sorted(set(s.components_discovered) - {c.component for c in s.summaries}),
                 "needs_review": s.needs_review,
             }
             for s in store.snapshots()

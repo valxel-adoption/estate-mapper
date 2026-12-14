@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import pytest
 
-from valxel_recover import catalog, queries
-from valxel_recover.extract import StubClient
-from valxel_recover.jobs import Runner, new_job
-from valxel_recover.models import Evidence, RepoScope, Rewrite
-from valxel_recover.readiness import readiness
-from valxel_recover.store import InMemoryStore
-from valxel_recover.workspace import owners_for
+from valxel_estate_mapper import catalog, queries
+from valxel_estate_mapper.extract import StubClient
+from valxel_estate_mapper.jobs import Runner, new_job
+from valxel_estate_mapper.models import Evidence, RepoScope, Rewrite
+from valxel_estate_mapper.readiness import readiness
+from valxel_estate_mapper.store import InMemoryStore
+from valxel_estate_mapper.workspace import owners_for
 
 from .conftest import make_repo, write
 
@@ -166,7 +166,7 @@ def test_batches_within_a_repo_add_up(shop):
     assert [s.component for s in snap.summaries] == ["orders"]
     assert len(snap.components_discovered) == 7
     cov = queries.coverage(store)["repos"][0]
-    assert cov["not_recovered_yet"] == ["admin", "billing", "common", "gateway", "ui", "web"]
+    assert cov["not_mapped_yet"] == ["admin", "billing", "common", "gateway", "ui", "web"]
 
     second = run(store, shop, ["web/**", "services/billing", "gateway", "libs/*", "packages/ui", "admin"])
     snap = store.get_snapshot("shop")
@@ -176,7 +176,7 @@ def test_batches_within_a_repo_add_up(shop):
     assert ("web", "orders", "http") in edges(store)  # joined across the two batches
 
     with pytest.raises(ValueError, match="no component under nowhere"):
-        from valxel_recover.jobs import _scoped
+        from valxel_estate_mapper.jobs import _scoped
 
         _scoped([], ["nowhere"])
 
@@ -193,7 +193,7 @@ def test_freshness_is_per_component(shop):
     stale = readiness(store, "shop", components=["billing"], head=head)["checks"][0]
     assert stale["status"] == "fail" and "services/billing" in stale["fix"]
 
-    run(store, shop, ["services/billing"])  # re-recover only what changed
+    run(store, shop, ["services/billing"])  # re-map only what changed
     assert readiness(store, "shop", components=["billing"], head=head)["checks"][0]["status"] == "pass"
 
 
@@ -316,7 +316,7 @@ def test_rewrites():
 
 
 def rewrites_of(path, text):
-    from valxel_recover.parsers import config_facts, is_config_file
+    from valxel_estate_mapper.parsers import config_facts, is_config_file
 
     assert is_config_file(path), path
     return [
@@ -376,7 +376,7 @@ spring.cloud.gateway.routes[0].filters[0]=RewritePath=/bills/(?<rest>.*), /v2/${
 
 
 def test_frontend_config_values():
-    from valxel_recover.parsers import config_facts
+    from valxel_estate_mapper.parsers import config_facts
 
     env = config_facts(
         "web/src/environments/environment.prod.ts",
@@ -391,7 +391,7 @@ def test_frontend_config_values():
     ]
     assert [(v.key, v.value) for v in env.config_values] == [("environment.authBase", "/auth")]
     dev = "web/src/environments/environment.development.ts"
-    from valxel_recover.parsers import is_config_file
+    from valxel_estate_mapper.parsers import is_config_file
 
     assert not is_config_file(dev) and not is_config_file("web/.env.local")
     props = config_facts(

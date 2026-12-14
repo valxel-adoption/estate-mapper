@@ -1,14 +1,14 @@
 name: golden estates
-# Recovers the reference estates at pinned commits and compares their graphs with tests/golden.
+# Maps the reference estates at pinned commits and compares their graphs with tests/golden.
 # Runs when parsing, planning or the join changes, and weekly.
 on:
   pull_request:
     paths:
-      - "src/valxel_recover/parsers/**"
-      - "src/valxel_recover/reduce.py"
-      - "src/valxel_recover/planner.py"
-      - "src/valxel_recover/inventory.py"
-      - "src/valxel_recover/workspace.py"
+      - "src/valxel_estate_mapper/parsers/**"
+      - "src/valxel_estate_mapper/reduce.py"
+      - "src/valxel_estate_mapper/planner.py"
+      - "src/valxel_estate_mapper/inventory.py"
+      - "src/valxel_estate_mapper/workspace.py"
       - "tests/golden/**"
       - "scripts/golden.py"
   schedule:

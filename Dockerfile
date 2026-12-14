@@ -6,7 +6,7 @@ RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends git ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --uid 10001 recover
+ && useradd --create-home --uid 10001 mapper
 
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
@@ -15,11 +15,11 @@ COPY src ./src
 COPY evals ./evals
 RUN pip install --no-cache-dir ".[service,live,postgres]"
 
-USER recover
+USER mapper
 VOLUME ["/data"]
 EXPOSE 8080
-# VALXEL_RECOVER_API_KEY, VALXEL_LLM_GATEWAY_URL and VALXEL_LLM_GATEWAY_API_KEY come from the
-# deployment's secret store; VALXEL_RECOVER_REPO_ROOT if local repositories are mounted. With
-# VALXEL_RECOVER_DATABASE_URL (the service, in the tool's cluster) the store is Postgres and /data is
+# VALXEL_ESTATE_MAPPER_API_KEY, VALXEL_LLM_GATEWAY_URL and VALXEL_LLM_GATEWAY_API_KEY come from the
+# deployment's secret store; VALXEL_ESTATE_MAPPER_REPO_ROOT if local repositories are mounted. With
+# VALXEL_ESTATE_MAPPER_DATABASE_URL (the service, in the tool's cluster) the store is Postgres and /data is
 # scratch only: any pod serves any workspace. Without it, the store is files under /data.
-ENTRYPOINT ["valxel-recover", "serve", "--host", "0.0.0.0", "--port", "8080", "--store", "/data", "--live"]
+ENTRYPOINT ["valxel-estate-mapper", "serve", "--host", "0.0.0.0", "--port", "8080", "--store", "/data", "--live"]

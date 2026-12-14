@@ -6,9 +6,9 @@ import types
 
 import pytest
 
-from valxel_recover import cli
-from valxel_recover.extract import GatewayClient, MapRequest
-from valxel_recover.models import FileRef, Unit
+from valxel_estate_mapper import cli
+from valxel_estate_mapper.extract import GatewayClient, MapRequest
+from valxel_estate_mapper.models import FileRef, Unit
 
 
 def unit() -> Unit:
@@ -80,7 +80,7 @@ def test_gateway_client_forces_the_schema_tool_and_labels_the_call(monkeypatch):
     assert resp.data == {"domain_terms": ["cart"]} and resp.error is None
     assert (resp.input_tokens, resp.output_tokens, resp.model) == (1200, 300, "claude-haiku-5-5")
     assert seen["base_url"] == "https://gateway.internal" and seen["api_key"] == "gw-key"
-    assert seen["default_headers"] == {"x-valxel-job": "j1", "x-valxel-component": "recover"}
+    assert seen["default_headers"] == {"x-valxel-job": "j1", "x-valxel-component": "estate-mapper"}
     call = messages.calls[0]
     assert call["tool_choice"] == {"type": "tool", "name": "record_unit"}
     assert call["tools"][0]["input_schema"]["title"] == "UnitExtract"

@@ -1,4 +1,4 @@
-"""One graph per estate: batches of repos recovered at different times build up a single graph."""
+"""One graph per estate: batches of repos mapped at different times build up a single graph."""
 
 from __future__ import annotations
 
@@ -6,16 +6,16 @@ import json
 import threading
 import time
 
-from valxel_recover import cli, queries
-from valxel_recover.extract import MapRequest, MapResponse, StubClient
-from valxel_recover.jobs import Runner, new_job, repo_name
-from valxel_recover.models import JobStage, RepoScope
-from valxel_recover.store import FileStore, InMemoryStore
+from valxel_estate_mapper import cli, queries
+from valxel_estate_mapper.extract import MapRequest, MapResponse, StubClient
+from valxel_estate_mapper.jobs import Runner, new_job, repo_name
+from valxel_estate_mapper.models import JobStage, RepoScope
+from valxel_estate_mapper.store import FileStore, InMemoryStore
 
 from .conftest import make_repo
 
 
-def recover(store, *repos, **kwargs):
+def map_repos(store, *repos, **kwargs):
     job = new_job([RepoScope(repo=str(r)) for r in repos])
     return Runner(store, kwargs.pop("client", None) or StubClient(), **kwargs).run(job)
 
@@ -26,7 +26,7 @@ def edges(store):
 
 def test_a_later_batch_resolves_calls_from_an_earlier_one(estate, tmp_path):
     store = FileStore(tmp_path / "store")
-    first = recover(store, estate["platform"])
+    first = map_repos(store, estate["platform"])
     assert first.stage == JobStage.DONE
     assert edges(store) == set()
     waiting = queries.coverage(store)["unresolved_internal"]
@@ -37,7 +37,7 @@ def test_a_later_batch_resolves_calls_from_an_earlier_one(estate, tmp_path):
     }
 
     store = FileStore(tmp_path / "store")  # the second batch runs later, in a new process
-    second = recover(store, estate["orders"])
+    second = map_repos(store, estate["orders"])
     assert second.counts.units == 1  # only the new repo is mapped; platform's snapshot is reused
     assert edges(store) == {
         ("platform/gateway", "orders/orders", "grpc", "PricingService"),
@@ -62,7 +62,7 @@ def test_forgetting_a_repo_takes_its_edges_out(estate):
 
 def test_one_repo_failing_does_not_hold_back_the_others(estate, tmp_path):
     store = InMemoryStore()
-    job = recover(store, estate["orders"], tmp_path / "missing")
+    job = map_repos(store, estate["orders"], tmp_path / "missing")
     assert job.stage == JobStage.FAILED and "missing: ValueError" in job.error
     assert job.repos == {"orders": JobStage.DONE, "missing": JobStage.FAILED}
     assert [s.repo for s in store.snapshots()] == ["orders"]
@@ -71,9 +71,9 @@ def test_one_repo_failing_does_not_hold_back_the_others(estate, tmp_path):
 
 def test_two_repos_with_one_name_are_not_merged(estate, tmp_path):
     store = InMemoryStore()
-    recover(store, estate["orders"])
+    map_repos(store, estate["orders"])
     other = make_repo(tmp_path / "elsewhere", "orders", {"svc/app.py": "x = 1\n"})
-    job = recover(store, other)
+    job = map_repos(store, other)
     assert job.stage == JobStage.FAILED and "already has a repo named orders" in job.error
     assert store.get_snapshot("orders").source == str(estate["orders"].resolve())
 
@@ -115,7 +115,7 @@ def test_repos_run_in_parallel_under_one_cap_on_model_calls(tmp_path):
     ]
     store = InMemoryStore()
     client = CountingClient()
-    job = recover(store, *repos, client=client, workers=4, repo_workers=4, max_in_flight=3)
+    job = map_repos(store, *repos, client=client, workers=4, repo_workers=4, max_in_flight=3)
     assert job.stage == JobStage.DONE and job.counts.mapped == 12
     assert 1 < client.peak <= 3
 
@@ -135,7 +135,7 @@ def test_coverage_separates_third_party_hosts(tmp_path):
         },
     )
     store = InMemoryStore()
-    recover(store, repo)
+    map_repos(store, repo)
     cov = queries.coverage(store)
     assert [(x["id"], x["users"]) for x in cov["external_systems"]] == [("external:http:api.stripe.com", ["pay/svc"])]
     assert [c["detail"] for c in cov["unresolved_internal"]] == ["GET http://ledger.default.svc.cluster.local/entries"]

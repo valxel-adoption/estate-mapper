@@ -1,6 +1,6 @@
 """Owners' corrections, and what later runs learn from them.
 
-When an architect or owner rejects or edits a recovered claim, the correction is kept as a record
+When an architect or owner rejects or edits a mapped claim, the correction is kept as a record
 in the domain's governance repo (`feedback/<domain>.yaml`): the claim, its evidence, a verdict, what
 is true instead and why, and how widely it applies. The owner's edit to the catalog wins for that
 claim at once. Beyond it, a record spreads only once it is approved (`approved: true`):
@@ -44,7 +44,7 @@ class FeedbackRecord(BaseModel):
     reason: str = ""
     scope: Literal["unit", "component", "repo", "domain", "estate"] = "domain"
     reviewer: str = ""
-    commit: str | None = None  # the commit the claim was recovered from
+    commit: str | None = None  # the commit the claim was mapped from
     approved: bool = False  # approved to spread beyond its own claim
     created: str = Field(default_factory=lambda: datetime.now(UTC).date().isoformat())
 
@@ -91,7 +91,7 @@ def _read_at(source: Path, commit: str, path: str) -> str | None:
 def export_evals(records: list[FeedbackRecord], sources: dict[str, Path], out: Path) -> list[Path]:
     """One confirmed eval case per correction that can be scored: a rule the record missed (now a
     label) or one it read wrongly (its line stays unlabelled, so claiming it again counts against
-    precision). The file is read from the repo at the commit the claim was recovered from.
+    precision). The file is read from the repo at the commit the claim was mapped from.
     `sources`: repo name -> local checkout."""
     out.mkdir(parents=True, exist_ok=True)
     written = []

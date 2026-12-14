@@ -1,7 +1,7 @@
 """The Postgres store (store_pg.py): any pod serves any workspace. Each test plays two pods (two pools,
 two owners) on one database; workspaces stay apart, locks hold across pods, and a job whose pod
 stopped is failed as interrupted while a live pod's jobs keep running. Needs a database:
-VALXEL_RECOVER_TEST_DATABASE_URL (CI's Postgres service)."""
+VALXEL_ESTATE_MAPPER_TEST_DATABASE_URL (CI's Postgres service)."""
 
 from __future__ import annotations
 
@@ -13,15 +13,15 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-URL = os.environ.get("VALXEL_RECOVER_TEST_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(not URL, reason="needs VALXEL_RECOVER_TEST_DATABASE_URL")
+URL = os.environ.get("VALXEL_ESTATE_MAPPER_TEST_DATABASE_URL", "")
+pytestmark = pytest.mark.skipif(not URL, reason="needs VALXEL_ESTATE_MAPPER_TEST_DATABASE_URL")
 
 if URL:
-    from valxel_recover.api import Workspaces, create_app
-    from valxel_recover.extract import StubClient
-    from valxel_recover.jobs import Runner, new_job
-    from valxel_recover.models import JobStage, RepoScope
-    from valxel_recover.store_pg import INTERRUPTED, PostgresStore, open_pool
+    from valxel_estate_mapper.api import Workspaces, create_app
+    from valxel_estate_mapper.extract import StubClient
+    from valxel_estate_mapper.jobs import Runner, new_job
+    from valxel_estate_mapper.models import JobStage, RepoScope
+    from valxel_estate_mapper.store_pg import INTERRUPTED, PostgresStore, open_pool
 
 KEY = "test-key"
 
@@ -68,8 +68,7 @@ def test_a_job_started_on_one_pod_is_read_on_another_and_stays_in_its_workspace(
     assert b.get(f"/v1/jobs/{job['job_id']}", headers=_h(other)).status_code == 404
     with pools[0].connection() as conn:  # the token never reaches the database
         rows = conn.execute(
-            "SELECT set_config('recover.workspace', %s, false), "
-            "(SELECT string_agg(body::text, '') FROM recover_records)",
+            "SELECT set_config('mapper.workspace', %s, false), (SELECT string_agg(body::text, '') FROM mapper_records)",
             (mine,),
         ).fetchone()
     assert "ghs_secret" not in (rows[1] or "")
@@ -80,7 +79,7 @@ def test_row_level_security_shows_a_transaction_only_its_workspace(pools):
     PostgresStore(pools[0], one).save_job(new_job([RepoScope(repo="https://github.com/acme/a.git")]))
     assert PostgresStore(pools[1], two).list_jobs() == []
     with pools[1].connection() as conn:
-        assert conn.execute("SELECT count(*) FROM recover_records").fetchone()[0] == 0  # no workspace named: nothing
+        assert conn.execute("SELECT count(*) FROM mapper_records").fetchone()[0] == 0  # no workspace named: nothing
     assert len(PostgresStore(pools[1], one).list_jobs()) == 1
 
 

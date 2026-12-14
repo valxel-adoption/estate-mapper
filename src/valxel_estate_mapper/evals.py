@@ -9,8 +9,8 @@ confirmed cases gate a prompt change. Each field is scored by precision and reca
   one, since the same rule can be quoted from neighbouring lines;
 - capabilities: by name, when at least half their words are shared.
 
-Run it with `valxel-recover eval` (stub client) or `valxel-recover eval --live` (through the
-gateway). Cases from owners' corrections are added by `valxel-recover feedback export-evals`."""
+Run it with `valxel-estate-mapper eval` (stub client) or `valxel-estate-mapper eval --live` (through the
+gateway). Cases from owners' corrections are added by `valxel-estate-mapper feedback export-evals`."""
 
 from __future__ import annotations
 

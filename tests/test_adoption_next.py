@@ -10,11 +10,11 @@ from types import SimpleNamespace
 
 import yaml
 
-from valxel_recover import catalog, evals, feedback, levels, planning, queries
-from valxel_recover.compose import compose_domains, keep
-from valxel_recover.extract import GatewayClient, MapRequest, MapResponse, StubClient
-from valxel_recover.jobs import Runner, new_job, parser_findings, route_hit, unit_problems
-from valxel_recover.models import (
+from valxel_estate_mapper import catalog, evals, feedback, levels, planning, queries
+from valxel_estate_mapper.compose import compose_domains, keep
+from valxel_estate_mapper.extract import GatewayClient, MapRequest, MapResponse, StubClient
+from valxel_estate_mapper.jobs import Runner, new_job, parser_findings, route_hit, unit_problems
+from valxel_estate_mapper.models import (
     Claim,
     Evidence,
     ExtractCapability,
@@ -25,10 +25,10 @@ from valxel_recover.models import (
     Unit,
     UnitExtract,
 )
-from valxel_recover.parsers import config_facts, facts_for
-from valxel_recover.planner import cache_key
-from valxel_recover.review import StubReviewer, sampled
-from valxel_recover.store import InMemoryStore
+from valxel_estate_mapper.parsers import config_facts, facts_for
+from valxel_estate_mapper.planner import cache_key
+from valxel_estate_mapper.review import StubReviewer, sampled
+from valxel_estate_mapper.store import InMemoryStore
 
 from .conftest import make_repo
 
@@ -468,7 +468,7 @@ def test_gateway_client_reads_batch_answers_in_order(monkeypatch):
 
 
 def test_capability_proposals_merge_by_name():
-    from valxel_recover.reduce import merge_capabilities
+    from valxel_estate_mapper.reduce import merge_capabilities
 
     a = ExtractCapability(name="Place order", description="d", uses=["POST /o"], evidence=[EV])
     b = ExtractCapability(name="place  ORDER", description="d", uses=["GET /o"], evidence=[EV])

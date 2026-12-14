@@ -220,14 +220,14 @@ def _stub_capabilities(endpoints: list[ExtractEndpoint]) -> list[ExtractCapabili
 def gateway_client(labels: Mapping[str, str] | None = None) -> Any:
     """An Anthropic SDK client pointed at the LLM gateway, which holds the provider keys and applies
     the data-class rules, budgets and audit. Labels identify the job so spend lands where it belongs."""
-    import anthropic  # optional dependency: pip install valxel-recover[live]
+    import anthropic  # optional dependency: pip install valxel-estate-mapper[live]
 
     url = os.environ.get("VALXEL_LLM_GATEWAY_URL")
     key = os.environ.get("VALXEL_LLM_GATEWAY_API_KEY")
     if not url or not key:
         raise RuntimeError("set VALXEL_LLM_GATEWAY_URL and VALXEL_LLM_GATEWAY_API_KEY to call the LLM gateway")
     headers = {f"x-valxel-{k}": v for k, v in (labels or {}).items()}
-    headers.setdefault("x-valxel-component", "recover")
+    headers.setdefault("x-valxel-component", "estate-mapper")
     return anthropic.Anthropic(base_url=url, api_key=key, default_headers=headers, max_retries=3)
 
 
@@ -242,7 +242,7 @@ class GatewayClient:
         poll_seconds: float = 30.0,
         batch_timeout_s: float = 26 * 3600,
     ):
-        self.model = model or os.environ.get("VALXEL_RECOVER_MAP_MODEL", "claude-haiku-5-5")
+        self.model = model or os.environ.get("VALXEL_ESTATE_MAPPER_MAP_MODEL", "claude-haiku-5-5")
         self.max_tokens = max_tokens
         self.poll_seconds = poll_seconds
         self.batch_timeout_s = batch_timeout_s

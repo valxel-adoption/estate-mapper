@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from valxel_recover import catalog, queries
-from valxel_recover.extract import StubClient
-from valxel_recover.jobs import Runner, new_job
-from valxel_recover.models import EdgeKind, Evidence, RepoScope, RuntimeFact, RuntimeStatus
-from valxel_recover.parsers import config_facts, facts_for, is_config_file
-from valxel_recover.parsers.endpoints import camel, endpoint_from, parse_jdbc
-from valxel_recover.readiness import readiness
-from valxel_recover.store import InMemoryStore
+from valxel_estate_mapper import catalog, queries
+from valxel_estate_mapper.extract import StubClient
+from valxel_estate_mapper.jobs import Runner, new_job
+from valxel_estate_mapper.models import EdgeKind, Evidence, RepoScope, RuntimeFact, RuntimeStatus
+from valxel_estate_mapper.parsers import config_facts, facts_for, is_config_file
+from valxel_estate_mapper.parsers.endpoints import camel, endpoint_from, parse_jdbc
+from valxel_estate_mapper.readiness import readiness
+from valxel_estate_mapper.store import InMemoryStore
 
 from .conftest import make_repo
 
@@ -123,7 +123,7 @@ def legacy(tmp_path):
     return {"policy": make_repo(tmp_path, "policy", POLICY), "claims": make_repo(tmp_path, "claims", CLAIMS)}
 
 
-def recovered(legacy, runtime=()):
+def mapped(legacy, runtime=()):
     store = InMemoryStore()
     runner = Runner(store, StubClient())
     job = runner.run(new_job([RepoScope(repo=str(legacy["policy"])), RepoScope(repo=str(legacy["claims"]))]), runtime)
@@ -197,7 +197,7 @@ def test_config_files_and_secrets():
 
 
 def test_the_legacy_estate_joins(legacy):
-    store, _ = recovered(legacy)
+    store, _ = mapped(legacy)
     g = store.get_estate()
     found = edges(g)
     assert ("claims/claims-app", "policy/policy-ejb", "ejb") in found  # @EJB PolicyServiceRemote -> ejb-jar.xml
@@ -233,7 +233,7 @@ def test_the_legacy_estate_joins(legacy):
 
 
 def test_external_systems_in_queries_catalog_and_readiness(legacy):
-    store, _ = recovered(legacy)
+    store, _ = mapped(legacy)
     users = queries.external_systems(store, "api.bureau.example.com")["systems"][0]["users"]
     assert [u["component"] for u in users] == ["claims/claims-app"]
     mine = queries.external_systems(store, "claims/claims-app")["external"]
@@ -318,7 +318,7 @@ def test_runtime_confirms_external_edges(legacy):
             window="7d",
         ),
     ]
-    store, _ = recovered(legacy, runtime)
+    store, _ = mapped(legacy, runtime)
     g = store.get_estate()
     status = {(e.source, e.target): e.runtime for e in g.edges}
     assert status[("claims/claims-app", "external:http:api.bureau.example.com")] == RuntimeStatus.CONFIRMED
