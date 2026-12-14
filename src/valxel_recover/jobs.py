@@ -82,7 +82,10 @@ def new_job(scope: list[RepoScope], data_class: str = "general") -> Job:
 def fail_interrupted(store) -> int:
     """Jobs a previous process left mid-run: nothing will finish them, so say so. Call when a store is
     opened, before this process starts any job. Their finished extracts stay cached, so the next
-    job over the same repos only pays for what's left."""
+    job over the same repos only pays for what's left. A shared store (Postgres) fails only the jobs
+    whose pod stopped renewing their lease: other pods' jobs are still running."""
+    if hasattr(store, "sweep"):
+        return store.sweep()
     n = 0
     for job in store.list_jobs():
         if job.stage not in (JobStage.DONE, JobStage.FAILED):
@@ -143,13 +146,6 @@ class Runner:
         self.audit_rate = audit_rate
         self.lessons = lessons
         self._calls = threading.BoundedSemaphore(max(1, max_in_flight))
-        self._estate = threading.Lock()
-        self._repos: dict[str, threading.Lock] = {}  # one per repo: its snapshot is read, merged and written under it
-        self._repos_guard = threading.Lock()
-
-    def _repo_lock(self, name: str) -> threading.Lock:
-        with self._repos_guard:
-            return self._repos.setdefault(name, threading.Lock())
 
     def _update(self, job: Job, lock: threading.Lock, stage: JobStage | None = None, repo: str | None = None) -> None:
         with lock:
@@ -194,7 +190,7 @@ class Runner:
 
     def rejoin(self, runtime: Iterable[RuntimeFact] = ()) -> SystemGraph:
         """Rebuild the estate graph from every repo's latest snapshot. Cheap: no model calls."""
-        with self._estate:
+        with self.store.lock("estate"):  # across pods, with a shared store
             facts = list(runtime)
             if facts:
                 self.store.add_runtime(facts)
@@ -339,7 +335,7 @@ class Runner:
         # Read, merge and write the snapshot under the repo's lock, merging into the snapshot as it
         # stands now: another run of this repo (a different path scope) may have written since this
         # one started, and its components must survive this write.
-        with self._repo_lock(name):
+        with self.store.lock(f"repo:{name}"):  # its snapshot is read, merged and written under it
             current = self.store.get_snapshot(name)
             if current is not None and current.source != source:
                 raise ValueError(f"the estate now has a repo named {name} from {current.source}; not overwriting it")
