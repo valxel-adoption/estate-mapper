@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # git reads repos at a commit; nothing else is needed at runtime. The upgrade takes the base's
 # security fixes released since its last rebuild (publish's scan fails on any with a fix).
