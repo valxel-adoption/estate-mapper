@@ -1,7 +1,9 @@
 FROM python:3.12-slim
 
-# git reads repos at a commit; nothing else is needed at runtime.
+# git reads repos at a commit; nothing else is needed at runtime. The upgrade takes the base's
+# security fixes released since its last rebuild (publish's scan fails on any with a fix).
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends git ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 recover
