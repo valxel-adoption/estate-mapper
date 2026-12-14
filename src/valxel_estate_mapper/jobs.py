@@ -19,6 +19,7 @@ import logging
 import re
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import review
+from . import review, telemetry
 from .extract import ExtractionClient, MapRequest, MapResponse
 from .gitutil import blobs, clone, ls_tree, resolve_commit, tree_shas
 from .inventory import inventory
@@ -85,7 +86,9 @@ def fail_interrupted(store) -> int:
     job over the same repos only pays for what's left. A shared store (Postgres) fails only the jobs
     whose pod stopped renewing their lease: other pods' jobs are still running."""
     if hasattr(store, "sweep"):
-        return store.sweep()
+        n = store.sweep()
+        telemetry.count("interrupted", n)
+        return n
     n = 0
     for job in store.list_jobs():
         if job.stage not in (JobStage.DONE, JobStage.FAILED):
@@ -96,6 +99,7 @@ def fail_interrupted(store) -> int:
             )
             store.save_job(job)
             n += 1
+    telemetry.count("interrupted", n)
     return n
 
 
@@ -160,9 +164,48 @@ class Runner:
             job.updated_at = utcnow()
             self.store.save_job(job)
 
-    def run(self, job: Job, runtime: Iterable[RuntimeFact] = (), credentials: dict[str, str] | None = None) -> Job:
+    def run(
+        self,
+        job: Job,
+        runtime: Iterable[RuntimeFact] = (),
+        credentials: dict[str, str] | None = None,
+        parent: object = None,
+    ) -> Job:
         """Map every repo in the job's scope. `credentials` ("github.com/<org>" -> a read-only token
-        minted for this job) are used to clone and are never stored."""
+        minted for this job) are used to clone and are never stored. `parent`: the caller's trace
+        context (telemetry.extract), so this job's spans join the caller's trace."""
+        started = time.monotonic()
+        with telemetry.span(
+            "estate_mapper.job", parent, job_id=job.job_id, data_class=job.data_class, repos=len(job.scope)
+        ) as s:
+            log.info("mapping job %s started: %d repos", job.job_id, len(job.scope))
+            self._run(job, runtime, credentials)
+            outcome = "failed" if job.stage == JobStage.FAILED else "done"
+            telemetry.set_attrs(
+                s,
+                outcome=outcome,
+                units=job.counts.units,
+                cached=job.counts.cached,
+                mapped=job.counts.mapped,
+                needs_review=job.counts.needs_review,
+                model_calls=job.counts.model_calls,
+                input_tokens=job.counts.input_tokens,
+                output_tokens=job.counts.output_tokens,
+            )
+        telemetry.count("jobs", outcome=outcome)
+        telemetry.record("job.duration", time.monotonic() - started, outcome=outcome)
+        log.info(
+            "mapping job %s %s: %d units, %d cached, %d mapped, %d need review",
+            job.job_id,
+            outcome,
+            job.counts.units,
+            job.counts.cached,
+            job.counts.mapped,
+            job.counts.needs_review,
+        )
+        return job
+
+    def _run(self, job: Job, runtime: Iterable[RuntimeFact], credentials: dict[str, str] | None) -> None:
         lock = threading.Lock()
         job.repos = {repo_name(s): JobStage.QUEUED for s in job.scope}
         self._update(job, lock, JobStage.DISCOVER)
@@ -170,7 +213,7 @@ class Runner:
         parallel = max(1, min(self.repo_workers, len(job.scope)))
         with tempfile.TemporaryDirectory(dir=self.workdir) as tmp, ThreadPoolExecutor(max_workers=parallel) as pool:
             running = {
-                pool.submit(self._run_repo, job, scope, Path(tmp), lock, credentials or {}): scope
+                pool.submit(telemetry.bind(self._repo_span), job, scope, Path(tmp), lock, credentials or {}): scope
                 for scope in job.scope
             }
             for done in as_completed(running):
@@ -190,7 +233,6 @@ class Runner:
         if failures:
             job.error = "; ".join(f"{k}: {v}" for k, v in sorted(failures.items()))[:1000]
         self._update(job, lock, JobStage.FAILED if failures else JobStage.DONE)
-        return job
 
     def rejoin(self, runtime: Iterable[RuntimeFact] = ()) -> SystemGraph:
         """Rebuild the estate graph from every repo's latest snapshot. Cheap: no model calls."""
@@ -226,6 +268,12 @@ class Runner:
         if not (path / ".git").exists():
             raise ValueError(f"{scope.repo} is not a git repository")
         return path
+
+    def _repo_span(
+        self, job: Job, scope: RepoScope, tmp: Path, lock: threading.Lock, credentials: dict[str, str]
+    ) -> None:
+        with telemetry.span("estate_mapper.repo", job_id=job.job_id, repo=repo_name(scope)):
+            self._run_repo(job, scope, tmp, lock, credentials)
 
     def _run_repo(
         self, job: Job, scope: RepoScope, tmp: Path, lock: threading.Lock, credentials: dict[str, str] | None = None
@@ -279,6 +327,8 @@ class Runner:
             sources = {f.path: reader.read(f.blob_sha) for u in todo for f in u.files}
             test_literals = _test_literals(entries, inv, in_scope, reader)
 
+        telemetry.set_current(units=len(units), cached=cached, to_map=len(todo))
+        telemetry.count("units", cached, result="cached")
         problems = unit_problems(units, self.token_budget)
         roots = [c.root for c in inv.components if in_scope is None or c.name in in_scope]
         files = coverage(e for e in entries if in_scope is None or any(_under(e.path, r) for r in roots))
@@ -294,7 +344,8 @@ class Runner:
         works = [self._prepare(u, sources, glossary, repo_facts, lessons) for u in todo]
         self._map(works)
         with ThreadPoolExecutor(max_workers=max(1, min(self.workers, len(works) or 1))) as pool:
-            for rec, w in pool.map(lambda w: (self._finish(job, w), w), works):
+            for rec, w in pool.map(telemetry.bind(lambda w: (self._finish(job, w), w)), works):
+                telemetry.count("units", result=rec.status.value)
                 self.store.put_extract(rec)
                 with lock:
                     job.counts.model_calls += w.calls
@@ -395,6 +446,10 @@ class Runner:
         w.calls += 1 if resp.model != "stub" else 0
         w.tokens_in += resp.input_tokens
         w.tokens_out += resp.output_tokens
+        if resp.model != "stub":
+            telemetry.count("model_calls", model=resp.model)
+        telemetry.count("tokens", resp.input_tokens, direction="input")
+        telemetry.count("tokens", resp.output_tokens, direction="output")
         if resp.batch and resp.batch not in w.batches:
             w.batches.append(resp.batch)
         if resp.error:
@@ -405,8 +460,15 @@ class Runner:
     def _live(self, w: _Work, round_: int) -> None:
         while w.extract is None and w.attempts <= self.retries:
             w.req.errors = w.errors
-            with self._calls:  # one cap across every repo and job on this runner
+            with self._calls, telemetry.span("estate_mapper.model_call", attempt=w.attempts + 1) as s:
                 resp = self.client.extract(w.req)
+                telemetry.set_attrs(
+                    s,
+                    model=resp.model,
+                    input_tokens=resp.input_tokens,
+                    output_tokens=resp.output_tokens,
+                    outcome="error" if resp.error else "ok",
+                )
             self._apply(w, resp, round_)
             round_ += 1
 
@@ -427,7 +489,7 @@ class Runner:
             round_ += 1
         pending = [w for w in works if w.extract is None and w.attempts <= self.retries]
         with ThreadPoolExecutor(max_workers=max(1, min(self.workers, len(pending) or 1))) as pool:
-            list(pool.map(lambda w: self._live(w, round_), pending))
+            list(pool.map(telemetry.bind(lambda w: self._live(w, round_)), pending))
 
     def _finish(self, job: Job, w: _Work) -> ExtractRecord:
         """Review and audit a mapped unit, and make its record."""

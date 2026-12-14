@@ -284,6 +284,21 @@ cloned shallow and blob-filtered.
 a domain's capabilities, which levels it supports, and the approved program's packages for the
 orchestrator and domain agents.
 
+## Telemetry
+
+`serve` logs one JSON object per line at INFO, with the trace id when there is one. With
+`OTEL_EXPORTER_OTLP_ENDPOINT` set (and the `telemetry` extra, which the image has), it exports over
+OTLP (`telemetry.py`):
+
+- traces: `estate_mapper.job`, a child of the tool's span when the tool sends a `traceparent`;
+  `estate_mapper.repo` under it; `estate_mapper.model_call` for each live model call;
+- metrics: `estate_mapper.jobs` (by outcome), `estate_mapper.job.duration`, `estate_mapper.units`
+  (cached, valid, needs_review), `estate_mapper.model_calls`, `estate_mapper.tokens` (input,
+  output), `estate_mapper.jobs.interrupted`.
+
+They carry structure only: ids, repo names, counts, tokens, timings and outcomes. A failure is
+marked by its error's type, not its message. Never code, file paths, prompts or model output.
+
 ## Data
 
 Extracts are derived from the customer's code, so the store lives inside the customer's own

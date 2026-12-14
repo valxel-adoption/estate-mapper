@@ -364,7 +364,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
+        from . import telemetry
         from .api import create_app
+
+        telemetry.json_logs(logging.DEBUG if args.verbose else logging.INFO)
+        telemetry.setup()
 
         if args.database:
             from .api import Workspaces
@@ -388,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             store = _store(args.store)
             app = create_app(store, Runner(store, _client(args.live)))
-        uvicorn.run(app, host=args.host, port=args.port)
+        uvicorn.run(app, host=args.host, port=args.port, log_config=None)  # the JSON logs above
         return 0
 
     if args.command == "mcp":
