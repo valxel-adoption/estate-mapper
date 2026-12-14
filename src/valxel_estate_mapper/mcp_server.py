@@ -38,13 +38,13 @@ def capabilities(store: Store, target: str) -> dict[str, Any]:
 
 
 def build_server(store: Store, programs: Path | None = None) -> Any:
-    from mcp.server.mcpserver import MCPServer  # optional dependency: pip install valxel-recover[service]
+    from mcp.server.mcpserver import MCPServer  # optional dependency: pip install valxel-estate-mapper[service]
     from mcp.types import ToolAnnotations
 
     mcp = MCPServer(
-        "valxel-recover",
-        instructions="Read-only questions about a recovered estate. Answers come from one graph across every "
-        "recovered repo; estate_coverage says which repos are in it and which calls it cannot place yet.",
+        "valxel-estate-mapper",
+        instructions="Read-only questions about a mapped estate. Answers come from one graph across every "
+        "mapped repo; estate_coverage says which repos are in it and which calls it cannot place yet.",
     )
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
@@ -75,7 +75,7 @@ def build_server(store: Store, programs: Path | None = None) -> Any:
     @mcp.tool(annotations=read_only)
     def estate_coverage() -> str:
         """Which repos the estate graph covers, at which commits, and the calls it cannot place yet:
-        internal ones (a repo not recovered yet, or code Recover cannot read) and third-party hosts.
+        internal ones (a repo not mapped yet, or code Estate Mapper cannot read) and third-party hosts.
         Check it before trusting that a capability or a consumer does not exist."""
         return answer(queries.coverage)
 
@@ -88,7 +88,7 @@ def build_server(store: Store, programs: Path | None = None) -> Any:
 
     @mcp.tool(annotations=read_only)
     def readiness_check(repo: str, components: list[str] | None = None) -> str:
-        """Whether a legacy repo is ready for the tool to change it: recovered at its head, edges seen
+        """Whether a legacy repo is ready for the tool to change it: mapped at its head, edges seen
         at runtime, tests and declared contracts in place. The catalog and deployment-adapter checks
         need inputs the jobs API takes, so here they report needs_input. Failed checks come with
         the task that fixes them."""
@@ -96,7 +96,7 @@ def build_server(store: Store, programs: Path | None = None) -> Any:
 
     @mcp.tool(annotations=read_only)
     def repo_status(repo: str) -> str:
-        """Whether a repo has been recovered (conformance level L0), at which commit, and how many
+        """Whether a repo has been mapped (conformance level L0), at which commit, and how many
         units still need a person's review."""
         return answer(queries.repo_status, repo)
 
@@ -109,7 +109,7 @@ def build_server(store: Store, programs: Path | None = None) -> Any:
 
     @mcp.tool(annotations=read_only)
     def level_report(domain: str = "") -> str:
-        """Which conformance levels (L0 to L3, and a rebuild) each domain's recovered record supports,
+        """Which conformance levels (L0 to L3, and a rebuild) each domain's mapped record supports,
         what the record still lacks for each, and the controls a level needs that the code doesn't
         have yet. A domain's level is its lowest component's."""
         return answer(lambda st: levels.level_report(st, domain or None))

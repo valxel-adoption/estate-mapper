@@ -1,20 +1,20 @@
-"""valxel-recover: run a job locally, serve the jobs API, or serve the MCP tools.
+"""valxel-estate-mapper: run a job locally, serve the jobs API, or serve the MCP tools.
 
-valxel-recover run ../microservices-demo --store .recover      # offline, parser facts only
-valxel-recover run https://github.com/org/repo --live          # through the LLM gateway
-valxel-recover estate --store .recover                         # what the estate graph covers
-valxel-recover estate --store .recover --forget org/old-repo   # take a retired repo out
-valxel-recover catalog --store .recover --out drafts --prefix acme-   # draft domain maps and catalogs
-valxel-recover ready acme-orders/api --store .recover --catalog catalog.yaml   # readiness check
-valxel-recover run https://github.com/org/repo --live --batch --review   # batches, reviewer
-valxel-recover manifest JOB --store .recover                   # every unit a job covered
-valxel-recover findings --store .recover                       # parser gaps: model-found, runtime-only
-valxel-recover levels --store .recover --domain payments       # which levels the record supports
-valxel-recover plan --store .recover --domain payments --program pay-2027 --out ../estate-governance
-valxel-recover eval --live --confirmed-only --min-recall 0.8   # score a prompt and model on the eval set
-valxel-recover feedback lessons --governance ../payments-governance --repo acme-payments/ledger
-valxel-recover serve --store /var/lib/recover                  # the jobs API
-valxel-recover mcp --store /var/lib/recover                    # MCP tools over stdio
+valxel-estate-mapper run ../microservices-demo --store .estate-mapper      # offline, parser facts only
+valxel-estate-mapper run https://github.com/org/repo --live          # through the LLM gateway
+valxel-estate-mapper estate --store .estate-mapper                         # what the estate graph covers
+valxel-estate-mapper estate --store .estate-mapper --forget org/old-repo   # take a retired repo out
+valxel-estate-mapper catalog --store .estate-mapper --out drafts --prefix acme-   # draft domain maps and catalogs
+valxel-estate-mapper ready acme-orders/api --store .estate-mapper --catalog catalog.yaml   # readiness check
+valxel-estate-mapper run https://github.com/org/repo --live --batch --review   # batches, reviewer
+valxel-estate-mapper manifest JOB --store .estate-mapper                   # every unit a job covered
+valxel-estate-mapper findings --store .estate-mapper                       # parser gaps: model-found, runtime-only
+valxel-estate-mapper levels --store .estate-mapper --domain payments       # which levels the record supports
+valxel-estate-mapper plan --store .estate-mapper --domain payments --program pay-2027 --out ../estate-governance
+valxel-estate-mapper eval --live --confirmed-only --min-recall 0.8   # score a prompt and model on the eval set
+valxel-estate-mapper feedback lessons --governance ../payments-governance --repo acme-payments/ledger
+valxel-estate-mapper serve --store /var/lib/estate-mapper                  # the jobs API
+valxel-estate-mapper mcp --store /var/lib/estate-mapper                    # MCP tools over stdio
 """
 
 from __future__ import annotations
@@ -71,12 +71,12 @@ def _summary(store: Store, job_id: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="valxel-recover", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="valxel-estate-mapper", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run = sub.add_parser("run", help="run a Recover job and print the system graph")
+    run = sub.add_parser("run", help="run an Estate Mapper job and print the system graph")
     run.add_argument("repos", nargs="+", help="local git repos or https URLs; append @rev to pin a commit")
     run.add_argument("--store", help="directory to keep extracts in, so re-runs skip unchanged units")
     run.add_argument("--live", action="store_true", help="map through the LLM gateway instead of parser facts alone")
@@ -87,9 +87,9 @@ def main(argv: list[str] | None = None) -> int:
         "--path",
         action="append",
         default=[],
-        help="recover only components under this path (repeatable; globs like services/payments/**)",
+        help="map only components under this path (repeatable; globs like services/payments/**)",
     )
-    run.add_argument("--repo-workers", type=int, default=3, help="repos recovered at once")
+    run.add_argument("--repo-workers", type=int, default=3, help="repos mapped at once")
     run.add_argument("--max-in-flight", type=int, default=16, help="model calls in flight at once, across repos")
     run.add_argument("--batch", action="store_true", help="map as Message Batches through the gateway, in rounds")
     run.add_argument("--batch-min", type=int, default=20, help="a round with fewer units than this goes live")
@@ -170,8 +170,9 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--store", help="a directory: FileStore (one pod)")
     serve.add_argument(
         "--database",
-        default=os.environ.get("VALXEL_RECOVER_DATABASE_URL", ""),
-        help="Postgres (default VALXEL_RECOVER_DATABASE_URL): any pod serves any workspace; implies --per-workspace",
+        default=os.environ.get("VALXEL_ESTATE_MAPPER_DATABASE_URL", ""),
+        help="Postgres (default VALXEL_ESTATE_MAPPER_DATABASE_URL): any pod serves any workspace;"
+        " implies --per-workspace",
     )
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)

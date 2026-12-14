@@ -1,4 +1,4 @@
-"""Valxel Recover: reads an existing estate's repos and runtime, and records what each part does, with evidence.
+"""Valxel Estate Mapper: reads an existing estate's repos and runtime, and records what each part does, with evidence.
 
 Pipeline (Phase 1 plan, section C): plan units from a commit (C1), extract facts per unit (C2),
 validate them against the code (C3), reduce per component and join across the estate (C4).

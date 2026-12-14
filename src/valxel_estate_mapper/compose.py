@@ -53,7 +53,7 @@ class GatewayComposer:
     def __init__(self, model: str | None = None, labels: Mapping[str, str] | None = None):
         from .extract import gateway_client
 
-        self.model = model or os.environ.get("VALXEL_RECOVER_COMPOSE_MODEL", "claude-sonnet-5-5")
+        self.model = model or os.environ.get("VALXEL_ESTATE_MAPPER_COMPOSE_MODEL", "claude-sonnet-5-5")
         self._client = gateway_client({"stage": "compose", **(labels or {})})
 
     def compose(self, domain: str, payload: dict[str, Any]) -> list[dict[str, Any]]:

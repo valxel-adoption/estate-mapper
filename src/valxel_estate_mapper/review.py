@@ -85,12 +85,12 @@ class StubReviewer:
 
 
 class GatewayReviewer:
-    """The reviewer on a stronger model than map (VALXEL_RECOVER_REVIEW_MODEL), through the gateway."""
+    """The reviewer on a stronger model than map (VALXEL_ESTATE_MAPPER_REVIEW_MODEL), through the gateway."""
 
     def __init__(self, model: str | None = None, labels: Mapping[str, str] | None = None):
         from .extract import gateway_client
 
-        self.model = model or os.environ.get("VALXEL_RECOVER_REVIEW_MODEL", "claude-sonnet-5-5")
+        self.model = model or os.environ.get("VALXEL_ESTATE_MAPPER_REVIEW_MODEL", "claude-sonnet-5-5")
         self._client = gateway_client({"stage": "review", **(labels or {})})
 
     def review(self, claim: str, path: str, line: int, window: str) -> Verdict:

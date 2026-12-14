@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from valxel_recover.parsers import facts_for
-from valxel_recover.parsers.common import contract_facts, is_contract_file
-from valxel_recover.parsers.sql import created_tables, tables_in
+from valxel_estate_mapper.parsers import facts_for
+from valxel_estate_mapper.parsers.common import contract_facts, is_contract_file
+from valxel_estate_mapper.parsers.sql import created_tables, tables_in
 
 
 def routes(f):

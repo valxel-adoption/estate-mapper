@@ -7,7 +7,7 @@ This module drafts both files a domain owner reviews:
 - the domain map entry (`domains/<id>.yaml` in estate-governance): the domain's repos, components,
   and the domains it depends on or serves;
 - the domain catalog (`catalog.yaml` in the domain's governance repo): one entry per component, with
-  the facts Recover found and empty fields for the decisions only an owner can make.
+  the facts Estate Mapper found and empty fields for the decisions only an owner can make.
 
 Domains come from the organization a repo sits in (one organization per domain), with an optional
 enterprise prefix stripped. In a monorepo, where one repo holds several domains, overrides place
@@ -342,7 +342,7 @@ def draft(
             {
                 "id": d,
                 "org": c.repo.split("/", 1)[0] if "/" in c.repo else None,
-                "level": "L0",  # Recover never raises a domain: its owner sets the level in the tool
+                "level": "L0",  # Estate Mapper never raises a domain: its owner sets the level in the tool
                 "repos": {},
                 "components": [],
                 "depends_on": {},
@@ -395,7 +395,7 @@ def draft(
 
     supports = level_report(store, None, prefix, overrides, owners_as_domains)["domains"]
     for d, dm in domains.items():
-        # The highest level the recovered record supports: evidence for the owner choosing a level.
+        # The highest level the mapped record supports: evidence for the owner choosing a level.
         dm["record_supports"] = (supports.get(d) or {}).get("record_supports")
         dm["repos"] = [{"repo": r, "commit": c} for r, c in sorted(dm["repos"].items())]
         dm["components"] = sorted(dm["components"])

@@ -14,15 +14,15 @@ holds a unit's files and the record a correct answer contains:
 checking them. Only confirmed cases gate a prompt change (`--confirmed-only`).
 
 ```bash
-valxel-recover eval                    # stub client: parser facts only, a baseline
-valxel-recover eval --live             # through the LLM gateway, with VALXEL_RECOVER_MAP_MODEL
-valxel-recover eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8   # the gate
+valxel-estate-mapper eval                    # stub client: parser facts only, a baseline
+valxel-estate-mapper eval --live             # through the LLM gateway, with VALXEL_ESTATE_MAPPER_MAP_MODEL
+valxel-estate-mapper eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8   # the gate
 ```
 
 The stub baseline finds endpoints and most calls (they come from the parsers) and no decisions or
 risks (only a model finds those), so its scores there are 0 by design.
 
-Cases from owners' corrections are added with `valxel-recover feedback export-evals`.
+Cases from owners' corrections are added with `valxel-estate-mapper feedback export-evals`.
 
 ## In CI, and at release
 
@@ -33,7 +33,7 @@ and checks every case is well formed. It calls no model and this repository hold
 The live gate runs after merge. The published image carries the cases (`/app/evals`); when a release
 moves its pin, the tools staging plane fingerprints the files in `evals/triggers.txt` in the running
 and the proposed images and, when they differ, runs the confirmed cases through staging's own gateway
-(`valxel-recover eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8`). The release PR
+(`valxel-estate-mapper eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8`). The release PR
 shows the result; below 0.8 it fails unless the person merging writes `Eval waiver: <reason>`
 (platform-foundation `gitops/apps/release-evals`). Until a case is confirmed, there is nothing to gate.
 
@@ -51,6 +51,6 @@ shows the result; below 0.8 it fails unless the person merging writes `Eval waiv
 | `plsql-billing` | PL/SQL | Tables and a procedure call |
 | `tsql-fulfilment` | T-SQL | Schema-qualified tables (`Sales.Orders`) and an `EXEC` |
 
-The parser-only run (`valxel-recover eval`, no model) misses some of these today, and those misses
+The parser-only run (`valxel-estate-mapper eval`, no model) misses some of these today, and those misses
 are the parser work to do: Django methods and `db_table`, the MDB's queue and the `@EJB` reference,
 and T-SQL schema names.

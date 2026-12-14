@@ -3,7 +3,7 @@ __pycache__/
 .coverage
 .pytest_cache/
 .ruff_cache/
-.recover/
+.estate-mapper/
 .venv/
 dist/
 build/

@@ -2,8 +2,8 @@
 
 Five checks, each `pass`, `warn`, `fail` or `needs_input`:
 
-1. recovered and fresh: nothing under the touched components' directories changed since they were
-   recovered (in a monorepo, commits elsewhere in the repo don't count);
+1. mapped and fresh: nothing under the touched components' directories changed since they were
+   mapped (in a monorepo, commits elsewhere in the repo don't count);
 2. catalogued: every touched component has an approved entry in its domain catalog;
 3. edges seen at runtime: runtime facts cover every edge the touched components take part in;
 4. a safety net: tests under each touched component, and a declared contract (OpenAPI, .proto) for
@@ -12,7 +12,7 @@ Five checks, each `pass`, `warn`, `fail` or `needs_input`:
 6. every external system the touched components reach has a test double (a sandbox, a stub or a
    contract) recorded in the catalog, so a change can be tested without calling the real system.
 
-Recover answers what it can see. The catalog and the adapter live elsewhere, so the caller passes
+Estate Mapper answers what it can see. The catalog and the adapter live elsewhere, so the caller passes
 them; without them those checks say `needs_input` rather than guess. A repo is ready when no check
 fails or needs input. Every failed check comes with the task that fixes it, which becomes the
 feature's first task: raising the touched code in place, never a waiver."""
@@ -88,8 +88,8 @@ def readiness(
         return {
             "repo": repo,
             "ready": False,
-            "checks": [_check("recovered", FAIL, f"{repo} has not been recovered", f"run Recover on {repo}")],
-            "first_tasks": [f"run Recover on {repo}"],
+            "checks": [_check("mapped", FAIL, f"{repo} has not been mapped", f"run Estate Mapper on {repo}")],
+            "first_tasks": [f"run Estate Mapper on {repo}"],
         }
     graph = estate_graph(store)
     mine = {s.component: s for s in snap.summaries}
@@ -124,37 +124,37 @@ def _fresh(snap, summaries, head: str | None) -> dict:
     head = head or _head(snap.source)
     if head is None:
         return _check(
-            "recovered_and_fresh",
+            "mapped_and_fresh",
             NEEDS_INPUT,
-            f"recovered at {snap.commit[:12]}, but the head of {snap.source} couldn't be read",
+            f"mapped at {snap.commit[:12]}, but the head of {snap.source} couldn't be read",
             "pass the head commit of the default branch",
         )
     if head == snap.commit:
-        return _check("recovered_and_fresh", PASS, f"recovered at the head, {snap.commit[:12]}")
+        return _check("mapped_and_fresh", PASS, f"mapped at the head, {snap.commit[:12]}")
     roots = {s.component: s.root for s in summaries}
     recorded = {c: snap.component_trees.get(c) for c in roots}
     now = _trees(snap.source, head, sorted(set(roots.values()))) if all(recorded.values()) else None
     if now is None:  # no fingerprints to compare: the whole repo has to be at the head
         return _check(
-            "recovered_and_fresh",
+            "mapped_and_fresh",
             FAIL,
-            f"recovered at {snap.commit[:12]}; the default branch is at {head[:12]}",
-            "run Recover on the repo again (only changed units are mapped)",
+            f"mapped at {snap.commit[:12]}; the default branch is at {head[:12]}",
+            "run Estate Mapper on the repo again (only changed units are mapped)",
         )
     changed = sorted(c for c, root in roots.items() if now.get(root) != recorded[c])
     if changed:
         paths = sorted({roots[c] for c in changed})
         return _check(
-            "recovered_and_fresh",
+            "mapped_and_fresh",
             FAIL,
-            f"changed since they were recovered: {', '.join(changed)}",
-            f"run Recover on {snap.repo} with paths {', '.join(paths)} (only changed units are mapped)",
+            f"changed since they were mapped: {', '.join(changed)}",
+            f"run Estate Mapper on {snap.repo} with paths {', '.join(paths)} (only changed units are mapped)",
         )
     return _check(
-        "recovered_and_fresh",
+        "mapped_and_fresh",
         PASS,
-        f"nothing under the touched components changed since recovery (repo head {head[:12]}, "
-        f"recovered at {snap.commit[:12]})",
+        f"nothing under the touched components changed since mapping (repo head {head[:12]}, "
+        f"mapped at {snap.commit[:12]})",
     )
 
 

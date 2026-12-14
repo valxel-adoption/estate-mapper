@@ -1,13 +1,13 @@
-# Valxel Recover
+# Valxel Estate Mapper
 
-Recover reads an existing estate's repositories and runtime, and records what each part does, with
+Estate Mapper reads an existing estate's repositories and runtime, and records what each part does, with
 evidence for every claim. It is the first step of bringing a brownfield codebase into the Valxel
-agentic SDLC: repos it has recovered are at conformance level L0, and everything later (domains,
+agentic SDLC: repos it has mapped are at conformance level L0, and everything later (domains,
 the capability registry, cross-domain programs) builds on its record.
 
 It runs as its own service. The Valxel SDLC tool starts jobs through the jobs API and waits on them
 like it waits on CI; its agents ask questions through the MCP tools. See
-[ADR 0001](docs/adr/0001-recover-as-a-service.md).
+[ADR 0001](docs/adr/0001-estate-mapper-as-a-service.md).
 
 ## What a job does
 
@@ -24,9 +24,9 @@ A re-run skips every unit whose code hasn't changed. Units left at `needs_review
 
 ### One graph per estate
 
-A job doesn't build a graph of its own. Each repo it recovers replaces that repo's snapshot, and
-the estate graph is rebuilt from the latest snapshot of every repo recovered so far. So an estate
-can be recovered in batches (20 repos this week, 20 next week) and still end up with one graph: a
+A job doesn't build a graph of its own. Each repo it maps replaces that repo's snapshot, and
+the estate graph is rebuilt from the latest snapshot of every repo mapped so far. So an estate
+can be mapped in batches (20 repos this week, 20 next week) and still end up with one graph: a
 call from batch 1 into a repo in batch 3 stays unresolved until batch 3 finishes, then resolves
 with no new model calls. `GET /v1/estate/coverage` shows which repos are in and which calls are
 still waiting. See [ADR 0002](docs/adr/0002-one-graph-per-estate.md).
@@ -37,7 +37,7 @@ however the estate is batched. A repo that fails doesn't stop the others; the jo
 and names it.
 
 Repos are named by owner and name when cloned (`acme-payments/api`), so two domains' `api` repos
-stay apart. Recovering a different repo under a name the estate already has is refused until the
+stay apart. Mapping a different repo under a name the estate already has is refused until the
 old one is forgotten.
 
 ### Languages and frameworks
@@ -86,7 +86,7 @@ Libraries are linked to the modules that build them in (`module` edges, by Maven
 project paths, package names, Go module paths, Python project names or Bazel labels, across the
 whole estate), so a change to a shared library shows its impact.
 
-A large repo can be recovered in batches: give a job `paths` (`services/payments/**`) and only those
+A large repo can be mapped in batches: give a job `paths` (`services/payments/**`) and only those
 components are mapped; the rest keep what earlier runs found, and coverage lists what's left.
 Freshness is per component: readiness compares the component's directory, not the repo's commit.
 
@@ -110,7 +110,7 @@ from outside. Runtime facts confirm external edges too. See
 ## Catalog drafts and the readiness check
 
 The estate graph records what the code does. The domain catalog adds what people decide, and
-Recover drafts it for them:
+Estate Mapper drafts it for them:
 
 - **Domain map** (`domains/<id>.yaml`, for `estate-governance`): each domain's repos at their
   commits, its components, and the domains it depends on or serves. Domains come from the
@@ -133,21 +133,21 @@ which becomes the feature's first task:
 
 | Check | Passes when |
 | --- | --- |
-| `recovered_and_fresh` | The repo's snapshot is at the head of its default branch |
+| `mapped_and_fresh` | The repo's snapshot is at the head of its default branch |
 | `catalogued` | Every touched component has an approved catalog entry (the caller passes the catalog) |
 | `edges_seen_at_runtime` | Runtime facts cover every edge of the touched components; runtime-only and code-only edges are listed |
 | `safety_net` | Each touched component has tests, and every interface others use has an OpenAPI or .proto contract |
 | `deployment_adapter` | An adapter is registered (the caller passes it); missing capabilities list the fallback the tool uses |
 | `external_systems` | Every external system a touched component reaches has a `test_double` (sandbox, stub or contract) in the catalog; external exposure is listed |
 
-Runtime facts can name services the way observability does (`cartservice`); Recover maps each
+Runtime facts can name services the way observability does (`cartservice`); Estate Mapper maps each
 name to a component, exactly or by suffix, and holds back facts it can't place until it can.
 
 ## From record to plan
 
-A recovered record is meant to support every conformance level, from L0 (the domain stays as it is,
+A mapped record is meant to support every conformance level, from L0 (the domain stays as it is,
 published over MCP) to a rebuild, so the owner can pick the level per domain and change it later
-without recovering again.
+without mapping again.
 
 | Stage | What it adds | Where |
 | --- | --- | --- |
@@ -159,21 +159,21 @@ without recovering again.
 | Level report | For each component and domain, which levels the record supports, what it lacks, and the controls each level needs | `levels.py` |
 | Planner | Capabilities scored (criticality, risk, effort, owners' value; churn from git) and ordered outside-in or bottom-up, as work packages under `programs/<id>/` for a pull request to estate-governance (G1-P); or, to raise a domain in place, the level report's missing controls | `planning.py` |
 
-## Quality of recovered claims
+## Quality of mapped claims
 
 | Check | What it catches | Runs |
 | --- | --- | --- |
 | Validation | Invented files, lines, quotes and routes | Every unit (`validate.py`) |
-| Eval set | Accuracy per prompt and model version (`evals/`) | `valxel-recover eval`, when the prompt or model changes |
+| Eval set | Accuracy per prompt and model version (`evals/`) | `valxel-estate-mapper eval`, when the prompt or model changes |
 | Claim reviewer | A real quote that doesn't support its claim | `--review`: rules always, every claim for sensitive data classes (`review.py`) |
 | Sampling audit | Drift: a new framework, a model update | `--audit-rate`: agreement rate in the job's counts |
-| Parser findings | What the model found that no parser did; traffic with no code edge | `valxel-recover findings` |
+| Parser findings | What the model found that no parser did; traffic with no code edge | `valxel-estate-mapper findings` |
 | Run invariants and file coverage | A file in two units, a unit over budget; every file mapped or skipped with a reason | Every run, in the job's counts |
 | Golden estates | Graph changes on four reference estates at pinned commits | `scripts/golden.py`, in CI on parser changes and weekly |
 
 Owners' corrections live in `feedback/<domain>.yaml` in their governance repo. Approved ones become
 lessons in the map prompt for their scope (`--feedback`), re-mapping only the units they cover, and
-eval cases (`valxel-recover feedback export-evals`). See `feedback.py`.
+eval cases (`valxel-estate-mapper feedback export-evals`). See `feedback.py`.
 
 ## Running it
 
@@ -182,46 +182,46 @@ pip install -e ".[service,live]"
 
 # Offline: parser facts only, no model. Useful for a first look and for estates whose data class
 # may not reach a model.
-valxel-recover run ../microservices-demo --store .recover
+valxel-estate-mapper run ../microservices-demo --store .estate-mapper
 
 # Through the LLM gateway (ss-llm-gateway), which holds provider keys and applies data-class rules.
 export VALXEL_LLM_GATEWAY_URL=https://llm-gateway.internal VALXEL_LLM_GATEWAY_API_KEY=...
-valxel-recover run https://github.com/acme/orders@v2.3.0 --live --store .recover
+valxel-estate-mapper run https://github.com/acme/orders@v2.3.0 --live --store .estate-mapper
 
 # Part of a monorepo: only these components are mapped; the rest keep earlier results
-valxel-recover run https://github.com/acme/platform --live --store .recover --path 'services/payments/**' --path web
+valxel-estate-mapper run https://github.com/acme/platform --live --store .estate-mapper --path 'services/payments/**' --path web
 
 # What the estate graph covers so far, and taking a retired repo out
-valxel-recover estate --store .recover
-valxel-recover estate --store .recover --forget acme/old-billing
+valxel-estate-mapper estate --store .estate-mapper
+valxel-estate-mapper estate --store .estate-mapper --forget acme/old-billing
 
 # Draft domain maps and catalogs; check a repo before feature work
-valxel-recover catalog --store .recover --out drafts --prefix acme- --existing governance-checkouts
-valxel-recover catalog --store .recover --out drafts --domains-from-owners   # a monorepo: domains by CODEOWNERS team
-valxel-recover ready acme-orders/api --store .recover --catalog catalog.yaml --adapter adapter.yaml
+valxel-estate-mapper catalog --store .estate-mapper --out drafts --prefix acme- --existing governance-checkouts
+valxel-estate-mapper catalog --store .estate-mapper --out drafts --domains-from-owners   # a monorepo: domains by CODEOWNERS team
+valxel-estate-mapper ready acme-orders/api --store .estate-mapper --catalog catalog.yaml --adapter adapter.yaml
 
 # Batches through the gateway (half price), with the claim reviewer and a 5% audit
-valxel-recover run https://github.com/acme/orders --live --batch --review --audit-rate 0.05 --store .recover
+valxel-estate-mapper run https://github.com/acme/orders --live --batch --review --audit-rate 0.05 --store .estate-mapper
 
 # What a job covered, parser gaps, levels, and a plan
-valxel-recover manifest JOB_ID --store .recover
-valxel-recover findings --store .recover
-valxel-recover levels --store .recover --domain payments
-valxel-recover plan --store .recover --domain payments --program pay-2027 --out ../estate-governance
-valxel-recover plan --store .recover --domain claims --program claims-l2 --path raise --level L2 --out ../estate-governance
+valxel-estate-mapper manifest JOB_ID --store .estate-mapper
+valxel-estate-mapper findings --store .estate-mapper
+valxel-estate-mapper levels --store .estate-mapper --domain payments
+valxel-estate-mapper plan --store .estate-mapper --domain payments --program pay-2027 --out ../estate-governance
+valxel-estate-mapper plan --store .estate-mapper --domain claims --program claims-l2 --path raise --level L2 --out ../estate-governance
 
 # The eval set, and owners' corrections
-valxel-recover eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8
-valxel-recover feedback export-evals --governance ../payments-governance --source acme/ledger=../ledger
+valxel-estate-mapper eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8
+valxel-estate-mapper feedback export-evals --governance ../payments-governance --source acme/ledger=../ledger
 
 # The jobs API and the MCP tools
-export VALXEL_RECOVER_API_KEY=... VALXEL_RECOVER_REPO_ROOT=/srv/repos
-valxel-recover serve --store /var/lib/recover --live
+export VALXEL_ESTATE_MAPPER_API_KEY=... VALXEL_ESTATE_MAPPER_REPO_ROOT=/srv/repos
+valxel-estate-mapper serve --store /var/lib/estate-mapper --live
 # Served for the Valxel tool: one store per workspace under the root (X-Valxel-Workspace)
-valxel-recover serve --store /var/lib/recover --live --per-workspace
+valxel-estate-mapper serve --store /var/lib/estate-mapper --live --per-workspace
 # In the tool's cluster: the store in Postgres, so any pod serves any workspace
-VALXEL_RECOVER_DATABASE_URL=postgresql://... valxel-recover serve --live
-valxel-recover mcp --store /var/lib/recover --programs /srv/estate-governance
+VALXEL_ESTATE_MAPPER_DATABASE_URL=postgresql://... valxel-estate-mapper serve --live
+valxel-estate-mapper mcp --store /var/lib/estate-mapper --programs /srv/estate-governance
 ```
 
 On Google's Online Boutique, an offline run finds all 16 frontend routes, all 11 gRPC services and
@@ -229,26 +229,26 @@ the call graph between them in well under a second.
 
 ## Jobs API
 
-All routes but `/healthz` need `Authorization: Bearer $VALXEL_RECOVER_API_KEY`: the tool's own key for
+All routes but `/healthz` need `Authorization: Bearer $VALXEL_ESTATE_MAPPER_API_KEY`: the tool's own key for
 this service, kept in its secret store. Served with `--per-workspace`, every request also names its
 workspace in `X-Valxel-Workspace`; each workspace has its own store, so one customer's jobs, graph and
 drafts are never read through another's.
 
-In the tool's cluster the store is Postgres (`VALXEL_RECOVER_DATABASE_URL`, `store_pg.py`), so
-Recover is stateless and the tool runs as many pods as it has recoveries (none when idle):
+In the tool's cluster the store is Postgres (`VALXEL_ESTATE_MAPPER_DATABASE_URL`, `store_pg.py`), so
+Estate Mapper is stateless and the tool runs as many pods as it has mappings (none when idle):
 
 - **Workspaces apart:** every record carries its workspace, and row-level security (forced, so the
   table's owner is bound too) shows a transaction only the workspace it names. The login must not be
-  a superuser or bypass row-level security; Recover refuses to start if it is.
+  a superuser or bypass row-level security; Estate Mapper refuses to start if it is.
 - **Locks across pods:** a repo's snapshot and a workspace's estate graph are written under Postgres
-  advisory locks, so two pods recovering the same estate take turns.
+  advisory locks, so two pods mapping the same estate take turns.
 - **A pod that stops:** the pod running a job holds a lease on it, renewed while it runs. A job whose
   lease ran out is failed as interrupted when it's next read; the tool retries it with a fresh token
   (tokens are never stored), and every extract finished before is reused.
 
-The Valxel tool starts and approves recoveries (ADR 0016 in agentic-sdlc): a person approves which
+The Valxel tool starts and approves mappings (ADR 0016 in agentic-sdlc): a person approves which
 repos are read, the tool mints a read-only token per org for the job, and the tool writes the
-drafts it gets back to Git. Recover itself writes nothing to GitHub when the tool drives it.
+drafts it gets back to Git. Estate Mapper itself writes nothing to GitHub when the tool drives it.
 
 | Route | Does |
 | --- | --- |
@@ -260,19 +260,19 @@ drafts it gets back to Git. Recover itself writes nothing to GitHub when the too
 | `GET /v1/estate/findings` | Parser gaps: what the model found that parsers missed, and runtime-only edges |
 | `GET /v1/estate/levels?domain=` | The level report |
 | `GET /v1/estate/graph` | The estate graph: components, edges with evidence and runtime status, shared tables, unresolved calls |
-| `GET /v1/estate/coverage` | Repos in the graph and their commits; unresolved calls inside the estate (waiting on a repo not recovered yet, or code Recover can't read) and third-party hosts |
-| `POST /v1/estate/runtime` | Add runtime facts and rejoin; facts about components not recovered yet are kept until they are |
+| `GET /v1/estate/coverage` | Repos in the graph and their commits; unresolved calls inside the estate (waiting on a repo not mapped yet, or code Estate Mapper can't read) and third-party hosts |
+| `POST /v1/estate/runtime` | Add runtime facts and rejoin; facts about components not mapped yet are kept until they are |
 | `DELETE /v1/estate/repos/{repo}` | Take a retired repo out of the estate and rejoin |
-| `POST /v1/estate/catalog/draft` | Draft every domain's map entry and catalog: `{"prefix", "overrides", "existing"}`. Map entries carry `org`, `level: L0` (an owner raises it, in the tool) and `record_supports` (the highest level the recovered record supports) |
+| `POST /v1/estate/catalog/draft` | Draft every domain's map entry and catalog: `{"prefix", "overrides", "existing"}`. Map entries carry `org`, `level: L0` (an owner raises it, in the tool) and `record_supports` (the highest level the mapped record supports) |
 | `GET /v1/estate/plan?domain=&program=&path=&level=` | A domain's draft modernization plan: brief and packages in order. A draft: the tool turns its packages into a program's steps, approved at the program's G1-P |
 | `POST /v1/readiness` | The readiness report: `{"repo", "components"?, "head"?, "catalog"?, "adapter"?}` |
 | `GET /v1/query/external?of=` | External systems and their users; with a component, its external dependencies; with a system, its users |
 | `GET /v1/query/capabilities?q=` | Components that already do something |
 | `GET /v1/query/consumers?of=` | Who calls a component, gRPC service, route or topic |
 | `GET /v1/query/impact?of=&depth=` | Who is affected by a change, by level, and shared tables |
-| `GET /v1/query/repos/{repo}/status` | Whether a repo is recovered (level L0) |
+| `GET /v1/query/repos/{repo}/status` | Whether a repo is mapped (level L0) |
 
-Local repositories must be under `VALXEL_RECOVER_REPO_ROOT`; anything else must be an https URL,
+Local repositories must be under `VALXEL_ESTATE_MAPPER_REPO_ROOT`; anything else must be an https URL,
 cloned shallow and blob-filtered.
 
 ## MCP tools
@@ -292,7 +292,7 @@ job's data class allows. Runtime facts are edges and rates, never payloads.
 
 ## Not in this release
 
-- Runtime latency and error budgets per edge (the observability server has the data; Recover doesn't read it yet).
+- Runtime latency and error budgets per edge (the observability server has the data; Estate Mapper doesn't read it yet).
 - Characterization tests per package, and the orchestrator taking plans in: tool work, after hardening.
 - A Postgres store with the Phase 1 tables; today's stores are in-memory and JSON files, for one
   instance. More than one instance needs Postgres and a shared job queue.

@@ -79,7 +79,7 @@ GENERATED_SUFFIXES = (
     ".AssemblyAttributes.cs",
 )
 
-# Code Recover can't map yet. Reported by extension so unread scripts, SQL and other languages
+# Code Estate Mapper can't map yet. Reported by extension so unread scripts, SQL and other languages
 # show up in the job instead of vanishing with images and docs.
 UNREAD_CODE = {
     ".sql",

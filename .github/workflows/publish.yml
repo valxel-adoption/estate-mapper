@@ -1,10 +1,10 @@
-# Publishes Recover's image to ghcr.io/valxel-adoption/recover (as agentic-sdlc's publish.yml does the
+# Publishes Estate Mapper's image to ghcr.io/valxel-adoption/estate-mapper (as agentic-sdlc's publish.yml does the
 # tool's): on main as sha-<commit> and main, on a v* tag as that version too. Each image is scanned,
 # then signed and attested by digest with GitHub's OIDC identity (keyless cosign), with its SBOM and
 # build provenance attached in the registry. Deployments pin the digest, never a tag.
 #
-# Check one: cosign verify ghcr.io/valxel-adoption/recover@<digest> \
-#   --certificate-identity-regexp '^https://github.com/valxel-adoption/recover/' \
+# Check one: cosign verify ghcr.io/valxel-adoption/estate-mapper@<digest> \
+#   --certificate-identity-regexp '^https://github.com/valxel-adoption/estate-mapper/' \
 #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 name: publish
 
@@ -20,7 +20,7 @@ permissions:
 jobs:
   publish:
     name: publish
-    if: github.repository == 'valxel-adoption/recover'
+    if: github.repository == 'valxel-adoption/estate-mapper'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -30,7 +30,7 @@ jobs:
       attestations: write
       statuses: write       # announce the image to the tool (last step)
     env:
-      IMAGE: ghcr.io/valxel-adoption/recover
+      IMAGE: ghcr.io/valxel-adoption/estate-mapper
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +38,7 @@ jobs:
       - name: Build
         run: docker build --pull -t local .
       - name: It starts, and carries its eval set
-        run: docker run --rm --entrypoint valxel-recover local eval > /dev/null
+        run: docker run --rm --entrypoint valxel-estate-mapper local eval > /dev/null
       - name: No high or critical vulnerabilities with a fix
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

@@ -1,4 +1,4 @@
-"""Recover each reference estate at its pinned commit (parser facts only, no model) and compare the
+"""Map each reference estate at its pinned commit (parser facts only, no model) and compare the
 graph with the approved one in tests/golden/<name>.json. A difference fails, and prints what was
 added and removed; if the change is intended, rerun with --update and commit the new files.
 
@@ -17,10 +17,10 @@ from pathlib import Path
 
 import yaml
 
-from valxel_recover.extract import StubClient
-from valxel_recover.jobs import Runner, new_job
-from valxel_recover.models import RepoScope
-from valxel_recover.store import InMemoryStore
+from valxel_estate_mapper.extract import StubClient
+from valxel_estate_mapper.jobs import Runner, new_job
+from valxel_estate_mapper.models import RepoScope
+from valxel_estate_mapper.store import InMemoryStore
 
 GOLDEN = Path(__file__).resolve().parent.parent / "tests" / "golden"
 

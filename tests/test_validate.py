@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from valxel_recover.models import Evidence, Route, UnitFacts
-from valxel_recover.validate import normalize_route, validate
+from valxel_estate_mapper.models import Evidence, Route, UnitFacts
+from valxel_estate_mapper.validate import normalize_route, validate
 
 CODE = {
     "svc/handlers.go": 'package svc\n\nfunc init() {\n\tr.HandleFunc("/cart", viewCart)\n\tr.HandleFunc("/cart/empty", empty)\n}\n'

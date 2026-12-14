@@ -37,7 +37,7 @@ from .queries import NotFound, estate_graph
 from .store import Store
 
 READINESS = [
-    "recovered_and_fresh",
+    "mapped_and_fresh",
     "catalogued",
     "edges_seen_at_runtime",
     "safety_net",
@@ -209,7 +209,7 @@ def plan(
             caps.append(entry)
             by_comp[cap.component].append(cap.id)
     if not caps:
-        raise NotFound(f"domain {domain} has no capabilities yet: recover it first, live")
+        raise NotFound(f"domain {domain} has no capabilities yet: map it first, live")
     comp_deps: dict[str, set[str]] = defaultdict(set)
     for e in graph.edges:
         if e.target in by_comp and e.source in by_comp and e.source != e.target and e.kind in _CALLS:
@@ -353,7 +353,7 @@ def write_program(result: dict[str, Any], out: Path) -> Path:
         lines += [
             "",
             f"{len(brief['placeholders'])} capabilities are placeholders from routes (an offline run); "
-            "recover live before approving.",
+            "map it live before approving.",
         ]
     (root / "brief.md").write_text("\n".join(lines) + "\n")
     return root

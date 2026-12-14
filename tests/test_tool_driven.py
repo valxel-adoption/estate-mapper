@@ -1,4 +1,4 @@
-"""Recover as the Valxel tool drives it: one store per workspace, a read-only token per job that is
+"""Estate Mapper as the Valxel tool drives it: one store per workspace, a read-only token per job that is
 never stored or shown, domain map entries in the shape the tool reads, and plans as drafts."""
 
 from __future__ import annotations
@@ -9,12 +9,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from valxel_recover import gitutil
-from valxel_recover.api import Workspaces, create_app
-from valxel_recover.extract import StubClient
-from valxel_recover.jobs import Runner, new_job, token_for
-from valxel_recover.models import RepoScope
-from valxel_recover.store import InMemoryStore
+from valxel_estate_mapper import gitutil
+from valxel_estate_mapper.api import Workspaces, create_app
+from valxel_estate_mapper.extract import StubClient
+from valxel_estate_mapper.jobs import Runner, new_job, token_for
+from valxel_estate_mapper.models import RepoScope
+from valxel_estate_mapper.store import InMemoryStore
 
 KEY = "test-key"
 
@@ -99,13 +99,13 @@ def test_a_token_reaches_git_through_its_environment_only(monkeypatch, tmp_path)
 
 
 def test_map_entries_carry_org_level_and_what_the_record_supports(estate):
-    from valxel_recover import catalog
+    from valxel_estate_mapper import catalog
 
     store = InMemoryStore()
     Runner(store, StubClient()).run(
         new_job([RepoScope(repo=str(estate["orders"])), RepoScope(repo=str(estate["platform"]))])
     )
-    from valxel_recover.levels import level_report
+    from valxel_estate_mapper.levels import level_report
 
     d = catalog.draft(store)["domains"]
     report = level_report(store)["domains"]
@@ -133,10 +133,10 @@ def test_the_plan_endpoint_drafts_a_domains_packages(estate, tmp_path):
     )
 
 
-def test_a_job_left_mid_run_is_failed_when_recover_starts_again(tmp_path):
-    from valxel_recover.jobs import fail_interrupted
-    from valxel_recover.models import JobStage
-    from valxel_recover.store import FileStore
+def test_a_job_left_mid_run_is_failed_when_the_mapper_starts_again(tmp_path):
+    from valxel_estate_mapper.jobs import fail_interrupted
+    from valxel_estate_mapper.models import JobStage
+    from valxel_estate_mapper.store import FileStore
 
     store = FileStore(tmp_path / "wrkspc-a")
     running, done = (

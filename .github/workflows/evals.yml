@@ -7,11 +7,11 @@ name: evals
 on:
   pull_request:
     paths:
-      - "src/valxel_recover/__init__.py"   # PROMPT_VERSION, SCHEMA_VERSION
-      - "src/valxel_recover/extract.py"
-      - "src/valxel_recover/validate.py"
-      - "src/valxel_recover/review.py"
-      - "src/valxel_recover/evals.py"
+      - "src/valxel_estate_mapper/__init__.py"   # PROMPT_VERSION, SCHEMA_VERSION
+      - "src/valxel_estate_mapper/extract.py"
+      - "src/valxel_estate_mapper/validate.py"
+      - "src/valxel_estate_mapper/review.py"
+      - "src/valxel_estate_mapper/evals.py"
       - "evals/**"
       - ".github/workflows/evals.yml"
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
         run: pip install -e .
       - name: Every case is well formed
         run: |
-          valxel-recover eval > report.json
+          valxel-estate-mapper eval > report.json
           python - <<'EOF'
           import json
           r = json.load(open("report.json"))

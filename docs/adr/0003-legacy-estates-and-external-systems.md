@@ -10,7 +10,7 @@ config and descriptors rather than code: datasources in app-server files, broker
 addresses in Spring XML and YAML, URLs injected through `@Value("${key}")`. And most of what makes
 a change risky sits outside the estate: payment processors, credit bureaus, mainframes, partner
 SOAP services, shared databases, file drops. A graph that sees only HTTP, gRPC and Kafka between
-recovered components misses most of this.
+mapped components misses most of this.
 
 ## Decision
 
@@ -30,11 +30,11 @@ recovered components misses most of this.
 - **`${key}` in code resolves through config.** A URL built from a field bound with
   `@Value("${key}")`, or a Feign or CXF client with `${key}` as its address, resolves to the host
   the component's config declares.
-- **External systems are nodes.** Anything outside the recovered components becomes
+- **External systems are nodes.** Anything outside the mapped components becomes
   `external:<kind>:<label>`: `http` and `soap` hosts, `database` (`system@host/name`), `messaging`
   (`system@host`), `mail`, `file`, `directory`, `ejb` (app-server provider URLs, RMI) and `sdk`
   (a vendor SDK found from imports). A dotted host or an IP is outside the estate; a bare name or an
-  in-cluster name is a service inside it. When a dotted host starts with a recovered component's
+  in-cluster name is a service inside it. When a dotted host starts with a mapped component's
   name, the node says so (`possibly`) instead of guessing.
 - **Exposure is recorded.** Ingress, OpenShift Routes, Helm ingress values, EAR context roots, and
   runtime entry points mark which components are reached from outside.

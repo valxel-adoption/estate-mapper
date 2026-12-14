@@ -169,7 +169,7 @@ def attach_repo_facts(
     all of the repo's components. With a scope (a run over part of a monorepo), files of components
     outside it are left alone: those components keep what an earlier run found.
 
-    Every component in scope gets a summary, even one with no code Recover reads (a library in a
+    Every component in scope gets a summary, even one with no code Estate Mapper reads (a library in a
     language it doesn't parse yet), so modules that depend on it still have something to point at."""
     by_name = {s.component: s for s in summaries}
     in_scope = [c for c in components if scope is None or c.name in scope]
@@ -349,8 +349,8 @@ def component_named(name: str, by_key: dict[str, str]) -> str | None:
 
 def resolve_runtime(summaries: list[ComponentSummary], facts: Iterable[RuntimeFact]) -> list[RuntimeFact]:
     """Runtime facts name components the way observability does (a service.name such as
-    "cartservice"); map each end to a recovered component. Facts with an end that matches none, or
-    more than one, are left out until a later recovery makes them unambiguous."""
+    "cartservice"); map each end to a mapped component. Facts with an end that matches none, or
+    more than one, are left out until a later mapping makes them unambiguous."""
     idents = {f"{s.repo}/{s.component}" for s in summaries}
     by_key = {_key(s.component): f"{s.repo}/{s.component}" for s in summaries}
     out = []
@@ -667,7 +667,7 @@ def join(summaries: list[ComponentSummary], runtime: Iterable[RuntimeFact] = ())
         for x in s.exposures:
             comp = component_named(x.service, by_key) if x.service else ident[id(s)]
             if x.service and comp is None:
-                continue  # routes to a service that isn't recovered (yet)
+                continue  # routes to a service that isn't mapped (yet)
             key = (comp, x.via, x.host, tuple(x.paths))
             if key not in seen_exposure:
                 seen_exposure.add(key)

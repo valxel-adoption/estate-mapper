@@ -18,12 +18,12 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: recover
-          POSTGRES_PASSWORD: recover
-          POSTGRES_DB: recover
+          POSTGRES_USER: mapper
+          POSTGRES_PASSWORD: mapper
+          POSTGRES_DB: mapper
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U recover -d recover" --health-interval 3s --health-timeout 3s --health-retries 20
+          --health-cmd "pg_isready -U mapper -d mapper" --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,11 +38,11 @@ jobs:
       # The image's user is a superuser, which row-level security doesn't bind: the tests use a plain login.
       - name: A plain login for the store's tests
         env:
-          PGPASSWORD: recover
+          PGPASSWORD: mapper
         run: |
-          psql -h localhost -U recover -d recover -c "CREATE ROLE recover_app LOGIN PASSWORD 'recover_app'" \
-            -c "CREATE DATABASE recover_app OWNER recover_app"
+          psql -h localhost -U mapper -d mapper -c "CREATE ROLE mapper_app LOGIN PASSWORD 'mapper_app'" \
+            -c "CREATE DATABASE mapper_app OWNER mapper_app"
       - name: Test
         env:
-          VALXEL_RECOVER_TEST_DATABASE_URL: postgresql://recover_app:recover_app@localhost:5432/recover_app
-        run: pytest --cov=valxel_recover --cov-report=term-missing
+          VALXEL_ESTATE_MAPPER_TEST_DATABASE_URL: postgresql://mapper_app:mapper_app@localhost:5432/mapper_app
+        run: pytest --cov=valxel_estate_mapper --cov-report=term-missing

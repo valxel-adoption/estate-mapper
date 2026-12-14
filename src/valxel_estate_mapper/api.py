@@ -1,12 +1,12 @@
 """The jobs API the Valxel SDLC tool calls. Jobs run in the background; the tool waits on them the
 way it waits on CI and deploys, by polling `GET /v1/jobs/{id}` until the stage is done or failed.
 
-There is one graph per estate. Each job replaces the snapshots of the repos it recovers and rebuilds
+There is one graph per estate. Each job replaces the snapshots of the repos it maps and rebuilds
 the estate graph from every repo's latest snapshot, so batches of repos build up one graph.
 
-Every route but /healthz needs `Authorization: Bearer <VALXEL_RECOVER_API_KEY>`: the tool's own key
+Every route but /healthz needs `Authorization: Bearer <VALXEL_ESTATE_MAPPER_API_KEY>`: the tool's own key
 for this service, read from its secret store and never given to an agent session. Local repositories
-must sit under VALXEL_RECOVER_REPO_ROOT; anything else must be an https URL, cloned shallow, with the
+must sit under VALXEL_ESTATE_MAPPER_REPO_ROOT; anything else must be an https URL, cloned shallow, with the
 read-only token the tool minted for the job (`credentials`), which is never stored.
 
 Served for the Valxel tool (`serve --per-workspace`), each workspace (one customer's estate) has its
@@ -119,7 +119,9 @@ def _check_repo(scope: RepoScope, root: Path | None) -> None:
     if scope.repo.startswith("https://"):
         return
     if root is None:
-        raise HTTPException(400, "local repositories are disabled: set VALXEL_RECOVER_REPO_ROOT, or pass an https URL")
+        raise HTTPException(
+            400, "local repositories are disabled: set VALXEL_ESTATE_MAPPER_REPO_ROOT, or pass an https URL"
+        )
     path = Path(scope.repo).expanduser().resolve()
     if not path.is_relative_to(root):
         raise HTTPException(400, f"{scope.repo} is outside the allowed repository root")
@@ -136,11 +138,11 @@ def create_app(
     """One estate (`store`, `runner`), or one per workspace (`workspaces`), chosen by X-Valxel-Workspace."""
     if workspaces is None and (store is None or runner is None):
         raise ValueError("create_app needs a store and runner, or workspaces")
-    key = api_key if api_key is not None else os.environ.get("VALXEL_RECOVER_API_KEY", "")
-    root_env = os.environ.get("VALXEL_RECOVER_REPO_ROOT")
+    key = api_key if api_key is not None else os.environ.get("VALXEL_ESTATE_MAPPER_API_KEY", "")
+    root_env = os.environ.get("VALXEL_ESTATE_MAPPER_REPO_ROOT")
     root = repo_root or (Path(root_env).resolve() if root_env else None)
-    pool = ThreadPoolExecutor(max_workers=int(os.environ.get("VALXEL_RECOVER_JOB_WORKERS", "2")))
-    app = FastAPI(title="Valxel Recover", version=__version__)
+    pool = ThreadPoolExecutor(max_workers=int(os.environ.get("VALXEL_ESTATE_MAPPER_JOB_WORKERS", "2")))
+    app = FastAPI(title="Valxel Estate Mapper", version=__version__)
     app.state.store, app.state.runner, app.state.workspaces = store, runner, workspaces
     if store is not None:
         from .jobs import fail_interrupted
@@ -149,7 +151,7 @@ def create_app(
 
     def auth(authorization: str = Header(default="")) -> None:
         if not key:
-            raise HTTPException(503, "VALXEL_RECOVER_API_KEY is not set")
+            raise HTTPException(503, "VALXEL_ESTATE_MAPPER_API_KEY is not set")
         token = authorization.removeprefix("Bearer ").strip()
         if not hmac.compare_digest(token.encode(), key.encode()):
             raise HTTPException(401, "bad or missing token")

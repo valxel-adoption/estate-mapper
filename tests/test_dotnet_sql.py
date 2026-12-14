@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from valxel_recover.extract import StubClient
-from valxel_recover.jobs import Runner, new_job
-from valxel_recover.models import Evidence, RepoScope
-from valxel_recover.parsers import config_facts, facts_for, is_config_file
-from valxel_recover.parsers.endpoints import ado_endpoint
-from valxel_recover.store import InMemoryStore
+from valxel_estate_mapper.extract import StubClient
+from valxel_estate_mapper.jobs import Runner, new_job
+from valxel_estate_mapper.models import Evidence, RepoScope
+from valxel_estate_mapper.parsers import config_facts, facts_for, is_config_file
+from valxel_estate_mapper.parsers.endpoints import ado_endpoint
+from valxel_estate_mapper.store import InMemoryStore
 
 from .conftest import make_repo
 

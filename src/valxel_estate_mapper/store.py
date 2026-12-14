@@ -1,11 +1,11 @@
-"""Where Recover keeps jobs, extracts, repo snapshots and the estate graph.
+"""Where Estate Mapper keeps jobs, extracts, repo snapshots and the estate graph.
 
 There is one graph per estate, not one per job: each repo keeps its latest snapshot, and the estate
-graph is rebuilt from all of them whenever a repo is recovered, forgotten or runtime facts arrive.
+graph is rebuilt from all of them whenever a repo is mapped, forgotten or runtime facts arrive.
 
 `InMemoryStore` serves tests and one-off runs; `FileStore` keeps the same records as JSON files in a
 directory, so a local re-run reuses every extract whose code hasn't changed. `PostgresStore`
-(store_pg.py) keeps them in a database, so any Recover pod serves any workspace: the service's store.
+(store_pg.py) keeps them in a database, so any Estate Mapper pod serves any workspace: the service's store.
 `lock(name)` serializes a repo's snapshot and the estate graph: within a process here, across pods there.
 Extracts are derived from the customer's code, so every store lives inside the customer's own
 installation; Valxel holds none of it."""
