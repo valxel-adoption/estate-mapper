@@ -28,7 +28,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import __version__, catalog, levels, planning, queries, readiness
+from . import __version__, catalog, levels, planning, queries, readiness, telemetry
 from .jobs import Runner, new_job
 from .models import ExtractStatus, Job, RepoScope, RuntimeFact
 from .store import Store
@@ -167,12 +167,13 @@ def create_app(
         return {"status": "ok", "version": __version__}
 
     @app.post("/v1/jobs", status_code=202, dependencies=[Depends(auth)])
-    def start(req: JobRequest, e: E) -> Job:
+    def start(req: JobRequest, e: E, request: Request) -> Job:
         for s in req.scope:
             _check_repo(s, root)
         job = new_job(req.scope, req.data_class)
         e.store.save_job(job)
-        pool.submit(e.runner.run, job, req.runtime, dict(req.credentials))
+        parent = telemetry.extract(request.headers)  # the tool's span: this job's spans join its trace
+        pool.submit(e.runner.run, job, req.runtime, dict(req.credentials), parent)
         return job
 
     @app.get("/v1/jobs", dependencies=[Depends(auth)])
