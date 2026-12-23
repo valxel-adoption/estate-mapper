@@ -265,8 +265,11 @@ def main(argv: list[str] | None = None) -> int:
             store = _store(args.store)
             live = {f"{c.repo}/{c.component}" for c in queries.estate_graph(store).components}
             selected = {key for key, owner in assignments.items() if owner == args.domain}
-            if not selected or not selected <= live or args.domain == catalog.UNASSIGNED:
-                raise ValueError("Expected an explicit assignment to a mapped component for every entry")
+            prior = {c["id"] for c in existing.get(args.domain, {}).get("components", [])}
+            unknown = (selected - live - prior) | ((prior & live) - assignments.keys())
+            if unknown or not (selected or prior) or args.domain == catalog.UNASSIGNED:
+                refused = ", ".join(sorted(unknown)) or args.domain
+                raise ValueError(f"Expected an explicit assignment for a known component: {refused}")
             # Do not fall back to the repo organization for unassigned components.
             scoped = {key: assignments.get(key, catalog.UNASSIGNED) for key in live}
             result = catalog.draft(store, overrides=scoped, existing=existing)

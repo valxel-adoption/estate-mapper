@@ -124,7 +124,7 @@ Estate Mapper drafts it for them:
   data class and SLO are left for the owners. Entries start as `draft`.
 
 A redraft (`--existing`) keeps everything owners wrote. An approved entry stays approved while its
-interfaces, calls and tables are unchanged; when they change it becomes `changed`, listing the
+interfaces, calls, tables and observed rule texts are unchanged; when they change it becomes `changed`, listing the
 differences, until an owner approves it again. Components gone from the graph become `removed`.
 
 ### Hand off one domain to its owner
@@ -144,14 +144,30 @@ valxel-estate-mapper handoff sales --store .estate-mapper --overrides owners.yam
 
 Review the proposal in the domain's governance repo as a change to `catalog.yaml`. The merged
 file is readable without Mapper. It includes rule text, the component revision and source locations.
-Mapper labels its inferences `observed`. Accepting a catalog does not approve a business rule.
-The owner can edit or remove entries from `rules`. On remap, `observed_rules` shows the full
-current set when it differs, including an empty list when the last observation disappeared.
-Review that difference before adopting any change. Only the owner updates the retained list.
+Mapper labels its inferences `observed`. Their evidence refers to the component's `commit`,
+which can differ from the repository revision on a partial remap. Accepting a catalog
+does not approve a business rule.
+
+Edit `rules` to correct the catalog. Leave `rule_base` alone. It holds the last mapped texts
+for comparison. A redraft updates untouched rules and marks approved entries `changed` when
+mapped text changes. Moving a source line or changing a commit alone does not require review.
+Corrections and additions get `origin: owner` without Mapper's citations. A blank list clears
+the owner's rules. When the lists differ, `observed_rules` contains the current observations
+not already present in `rules`. Legacy lists without a baseline are retained conservatively.
+
+When a component disappears, pass its previous catalog to propose removal, even for the last
+component in a domain. An estate redraft with both assignments and the previous catalog warns
+both domains about transfers. The old domain keeps its corrections for review. They are never
+copied into another domain automatically.
+
+Keep the complete file in Git. For limited prompt space, select relevant records from `rules`
+and `observed_rules` with their evidence and component revision. Exclude `rule_base` from
+prompts. It is comparison metadata and can repeat text.
 
 For a rule, the owner can add `tests: [src/test/java/OrderLimitTest.java]` using paths relative
 to the source repo. The next draft's `rule_test_checks` lists each file as `present` or `missing`
-in that component at the specified inventory commit. Older snapshots report `unknown` until
+among regular files tracked anywhere in the repo at the inventory commit, including sibling
+components and feature files. Older snapshots report `unknown` until
 remapped. A path check neither runs the test nor proves it covers the rule. Route usage alone
 never creates a test link.
 

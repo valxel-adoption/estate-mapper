@@ -405,7 +405,6 @@ class Runner:
                     for k in kept
                     if k.component in current.component_trees
                 }
-            test_paths = _test_paths(entries, inv)
             self.store.put_snapshot(
                 RepoSnapshot(
                     repo=name,
@@ -419,8 +418,8 @@ class Runner:
                     components_discovered=sorted(roots),
                     component_commits=commits,
                     component_trees=fingerprints,
-                    test_files={name: len(paths) for name, paths in test_paths.items()},
-                    test_paths=test_paths,
+                    test_files=_test_files(entries, inv),
+                    repo_paths=[e.path for e in entries],
                     declared=DeclaredContracts(
                         routes=sorted({f"{r.method} {r.path}" for r in contracts.routes}),
                         grpc=sorted({g.service for g in contracts.grpc_services}),
@@ -635,14 +634,14 @@ def unit_problems(units: list[Unit], budget: int) -> list[str]:
     return problems
 
 
-def _test_paths(entries, inv: RepoInventory) -> dict[str, list[str]]:
-    paths: dict[str, list[str]] = {}
+def _test_files(entries, inv: RepoInventory) -> dict[str, int]:
+    counts: dict[str, int] = {}
     for e in entries:
         if is_test_path(e.path) and Path(e.path).suffix in SOURCE_EXTENSIONS:
             comp = component_for_path(e.path, inv.components)
             name = comp.name if comp else inv.repo
-            paths.setdefault(name, []).append(e.path)
-    return paths
+            counts[name] = counts.get(name, 0) + 1
+    return counts
 
 
 def _repo_facts(inv: RepoInventory, contracts: UnitFacts) -> list[str]:
