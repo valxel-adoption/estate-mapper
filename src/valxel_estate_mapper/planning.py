@@ -173,17 +173,25 @@ def plan(
     prefix: str = "",
     overrides: dict[str, str] | None = None,
     firm: int = 5,
+    approved: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """A program's brief, plan and packages for one domain. `path`: rebuild (capability by
     capability) or raise (to `level`, in place). `firm`: packages fully specified; the rest of the
     order is an outline."""
     graph = estate_graph(store)
+    if approved is not None:
+        # A partial map would silently reassign new components by organization.
+        current = {_ident(c) for c in graph.components}
+        if set(approved) != current or not all(owner.strip() for owner in approved.values()):
+            raise NotFound("The approved component map differs from this workspace. Review the domain map again.")
+        overrides = approved
     domains = {_ident(c): domain_for(c, prefix, overrides) for c in graph.components}
     members = [c for c in graph.components if domains[_ident(c)] == domain and c.role != "test"]
     if not members:
         raise NotFound(f"no components in domain {domain}")
     values = values or {}
     snaps = {s.repo: s for s in store.snapshots()}
+    sources = {_ident(c): snaps[c.repo].commit for c in members}
     now = datetime.now(UTC).date().isoformat()
     if path == "raise":
         return _raise_plan(store, domain, program, level, members, prefix, overrides, now)
@@ -254,6 +262,7 @@ def plan(
                 "id": pid,
                 "capabilities": group,
                 "path": "rebuild",
+                "source_commits": {c: sources[c] for c in comps},
                 "walking_skeleton": group == [skeleton],
                 "scope": {
                     "components": comps,

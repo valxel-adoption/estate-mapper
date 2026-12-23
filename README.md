@@ -264,6 +264,7 @@ drafts it gets back to Git. Estate Mapper itself writes nothing to GitHub when t
 | `POST /v1/estate/runtime` | Add runtime facts and rejoin; facts about components not mapped yet are kept until they are |
 | `DELETE /v1/estate/repos/{repo}` | Take a retired repo out of the estate and rejoin |
 | `POST /v1/estate/catalog/draft` | Draft every domain's map entry and catalog: `{"prefix", "overrides", "existing"}`. Map entries carry `org`, `level: L0` (an owner raises it, in the tool) and `record_supports` (the highest level the mapped record supports) |
+| `POST /v1/estate/plan` | The SDLC tool supplies `domain`, `program`, the approved Git `revision` and `components` (exact component IDs mapped to domain IDs). The reply echoes `brief.mapping_revision`. A missing or extra component requires a new review. |
 | `GET /v1/estate/plan?domain=&program=&path=&level=` | A domain's draft modernization plan: brief and packages in order. A draft: the tool turns its packages into a program's steps, approved at the program's G1-P |
 | `POST /v1/readiness` | The readiness report: `{"repo", "components"?, "head"?, "catalog"?, "adapter"?}` |
 | `GET /v1/query/external?of=` | External systems and their users; with a component, its external dependencies; with a system, its users |
