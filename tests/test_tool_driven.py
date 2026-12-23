@@ -122,6 +122,33 @@ def test_the_plan_endpoint_drafts_a_domains_packages(estate, tmp_path):
         headers=_h("wrkspc-acme"),
     ).json()
     _wait(c, "wrkspc-acme", job["job_id"])
+    headers = _h("wrkspc-acme")
+    domains = c.post("/v1/estate/catalog/draft", headers=headers, json={}).json()["domains"]
+    components = {item: "shop" for d in domains.values() for item in d["components"]}
+    request = {"domain": "shop", "program": "shop-2027", "revision": "rev1", "components": components}
+    endpoint = "/v1/estate/plan"
+    result = c.post(endpoint, headers=headers, json=request)
+    assert result.status_code == 200, result.text
+    assert result.json()["brief"]["mapping_revision"] == "rev1"
+    assert result.json()["packages"][0]["status"] == "blocked"
+    assert c.post(endpoint, headers=_h("wrkspc-other"), json=request).status_code == 404
+    assert result.json()["packages"][0]["source_commits"]
+    # Move one component of a split repo. Both redrafting and planning use the exact same owners.
+    first = result.json()["packages"][0]["scope"]["components"][0]
+    components[first] = "moved"
+    remap = c.post(
+        "/v1/estate/catalog/draft", headers=headers, json={"prefix": "acme-", "overrides": components}
+    ).json()
+    assert remap["domains"]["moved"]["components"] == [first]
+    for name in ("shop", "moved"):
+        response = c.post(endpoint, headers=headers, json={**request, "domain": name})
+        assert response.status_code == 200, response.text
+        for package in response.json()["packages"]:
+            assert all(components[item] == name for item in package.get("source_commits", {}))
+    components.pop(next(iter(components)))
+    assert c.post(endpoint, headers=headers, json=request).status_code == 404
+    components["unknown/component"] = "shop"
+    assert c.post(endpoint, headers=headers, json=request).status_code == 404
     domain = next(iter(c.get("/v1/estate/levels", headers=_h("wrkspc-acme")).json()["domains"]))
     r = c.get("/v1/estate/plan", params={"domain": domain, "program": "orders-2027"}, headers=_h("wrkspc-acme"))
     assert r.status_code == 200, r.text

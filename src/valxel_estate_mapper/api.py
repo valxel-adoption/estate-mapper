@@ -93,6 +93,13 @@ class DraftRequest(BaseModel):
     owners_as_domains: bool = False  # a component's domain is the team CODEOWNERS gives its directory
 
 
+class ApprovedPlanRequest(BaseModel):
+    domain: str = Field(pattern=r"^[a-z][a-z0-9-]{0,39}$")
+    program: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")
+    revision: str = Field(min_length=1, max_length=128)
+    components: dict[str, str] = Field(min_length=1)
+
+
 class ReadinessRequest(BaseModel):
     repo: str
     components: list[str] | None = None  # default: every component in the repo
@@ -235,6 +242,13 @@ def create_app(
             existing=req.existing,
             owners_as_domains=req.owners_as_domains,
         )
+
+    @app.post("/v1/estate/plan", dependencies=[Depends(auth)])
+    def approved_plan(e: E, body: ApprovedPlanRequest) -> dict[str, Any]:
+        """Plan from the tool's reviewed component assignments, scoped to this workspace."""
+        result = found(planning.plan, e.store, body.domain, body.program, approved=body.components)
+        result["brief"]["mapping_revision"] = body.revision
+        return result
 
     @app.get("/v1/estate/plan", dependencies=[Depends(auth)])
     def estate_plan(
