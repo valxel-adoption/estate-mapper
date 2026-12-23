@@ -277,61 +277,111 @@ def _owner_rule(row: dict) -> dict:
     return {**{k: v for k, v in row.items() if k not in fields}, "origin": "owner"}
 
 
+def _rule_rows(entry: dict, field: str = "rules") -> list[dict]:
+    rows = entry.get(field)
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("text"), str) for r in rows):
+        raise ValueError(f"{entry['id']}: expected catalog rules with text")
+    for row in rows:
+        paths = row.get("tests")
+        if paths is not None and (
+            not isinstance(paths, list) or any(not isinstance(p, str) or not p.strip() for p in paths)
+        ):
+            raise ValueError(f"{entry['id']}: rule tests must be a list of test file paths")
+    return rows
+
+
+def _texts(entry: dict, field: str) -> list[str] | None:
+    texts = entry.get(field)
+    if texts is not None and (not isinstance(texts, list) or any(not isinstance(t, str) for t in texts)):
+        raise ValueError(f"{entry['id']}: expected {field} to contain rule texts")
+    return texts
+
+
+def _base(entry: dict) -> list[str] | None:
+    base = _texts(entry, "rule_base")
+    if base is None and "observed_rules" in entry:
+        return [r["text"] for r in _rule_rows(entry, "observed_rules")]
+    return base
+
+
 def _merge_rules(merged: dict, old: dict) -> list[str]:
-    """Compare text against the previous mapping, never against the owner's corrections."""
-    merged.pop("observed_rules", None)
-    merged.pop("rule_test_checks", None)
+    """Reconcile individual claims. A test link says nothing about authorship."""
+    for key in ("observed_rules", "rule_test_checks", "unattributed_rules"):
+        merged.pop(key, None)
     if "rules" not in old:
         return []
-    rows = [] if old["rules"] is None else old["rules"]
-    if not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("text"), str) for r in rows):
-        raise ValueError(f"{old['id']}: expected catalog rules with text")
-    base = old.get("rule_base")
-    if base is None and "observed_rules" in old:
-        base = [r["text"] for r in old["observed_rules"] or []]
-    # Without a prior observation we cannot safely assign provenance to legacy edits.
-    if base is not None and (not isinstance(base, list) or any(not isinstance(t, str) for t in base)):
-        raise ValueError(f"{old['id']}: expected rule_base to contain rule texts")
+    rows, base = _rule_rows(old), _base(old)
     before, after = Counter(base or []), Counter(merged["rule_base"])
-    changes = (
-        []
-        if base is None
-        else [
-            *[f"+ rule: {t}" for t in sorted((after - before).elements())],
-            *[f"- rule: {t}" for t in sorted((before - after).elements())],
-        ]
-    )
+    unknown = set(_texts(old, "unattributed_rules") or [])
     fresh = merged["rules"]
-    untouched = (
-        base is not None
-        and old["rules"] is not None
-        and Counter(r["text"] for r in rows) == before
-        and all(r.get("label") == "observed" and not r.get("origin") for r in rows)
-    )
-    annotations = {"text", "label", "commit", "evidence", "sources", "other_evidence"}
-    if untouched and all(
-        set(r) <= annotations or (set(r) <= annotations | {"tests"} and r["tests"] is None) for r in rows
-    ):
-        return changes
-
-    # A curated list (including an empty list) stays with the owner. Only refresh
-    # citations for statements that were observed both then and now.
     available: dict[str, list[dict]] = {}
     for observation in reversed(fresh):
         available.setdefault(observation["text"], []).append(observation)
-    kept = []
+
+    kept, unresolved = [], []
+    history = list(_rule_rows(old, "previously_observed"))
+    remaining = before.copy()
+    mapper_fields = {"text", "label", "commit", "evidence", "sources", "other_evidence", "origin"}
     for row in rows:
         text = row["text"]
-        if row.get("label") == "observed" and not row.get("origin") and before[text] and available.get(text):
-            kept.append({**{k: v for k, v in row.items() if k not in annotations}, **available[text].pop()})
-            before[text] -= 1
-        else:
+        legacy = base is None or text in unknown
+        if not legacy and (row.get("origin") == "owner" or not remaining[text]):
             kept.append(_owner_rule(row))
+            continue
+        if remaining[text]:
+            remaining[text] -= 1
+        if available.get(text):
+            annotations = {k: v for k, v in row.items() if k not in mapper_fields}
+            kept.append({**annotations, **available[text].pop()})
+        elif legacy:
+            # No baseline to prove an edit. Keep the original evidence and remember
+            # that ambiguity when this catalog is used as input on the next run.
+            kept.append(row)
+            unresolved.append(text)
+        elif row.get("tests"):
+            # Retain the last citation separately. Do not imply the new wording
+            # is covered by the same tests or that the old wording still applies.
+            history.append({"commit": old.get("commit"), **row, "label": "observed"})
+
+    # An observation removed by the owner stays outside the active list. New
+    # observations join it even when an unrelated rule was edited or deleted.
+    withheld = []
+    if base is None and not rows:
+        remaining = after.copy()
+    for observation in fresh:
+        text = observation["text"]
+        if not available[text]:
+            continue
+        current = available[text].pop()
+        if remaining[text]:
+            withheld.append(current)
+            remaining[text] -= 1
+        else:
+            kept.append(current)
     merged["rules"] = kept
-    if Counter(r["text"] for r in kept) != after or any(r.get("origin") == "owner" for r in kept):
-        # Unchanged observations are already in rules. Avoid repeating a whole large catalog.
-        merged["observed_rules"] = [r for group in available.values() for r in reversed(group)]
-    return changes
+    if withheld:
+        merged["observed_rules"] = withheld
+    if unresolved:
+        merged["unattributed_rules"] = unresolved
+    if history:
+        merged["previously_observed"] = history
+    if base is None:
+        return []
+    return [
+        *[f"+ rule: {t}" for t in sorted((after - before).elements())],
+        *[f"- rule: {t}" for t in sorted((before - after).elements())],
+    ]
+
+
+def _retired_rules(gone: dict) -> list[dict]:
+    base = _base(gone)
+    unknown = set(_texts(gone, "unattributed_rules") or [])
+    return [
+        row if base is None or row["text"] in base or row["text"] in unknown else _owner_rule(row)
+        for row in _rule_rows(gone)
+    ]
 
 
 def _merge(new: dict, old: dict) -> dict:
@@ -363,10 +413,7 @@ def _check_rule_tests(entry: dict, snap: RepoSnapshot, known: set[str]) -> None:
     """Owners link tests. A tracked file says nothing about the assertions or their result."""
     checks = []
     for rule in entry["rules"]:
-        paths = [] if rule.get("tests") is None else rule["tests"]
-        if not isinstance(paths, list) or any(not isinstance(p, str) or not p.strip() for p in paths):
-            raise ValueError(f"{entry['id']}: rule tests must be a list of test file paths")
-        for path in paths:
+        for path in rule.get("tests") or []:
             status = "unknown" if snap.repo_paths is None else "present" if path in known else "missing"
             checks.append({"rule": rule["text"], "path": path, "commit": snap.commit, "status": status})
     if checks:
@@ -494,13 +541,7 @@ def draft(
                 retired = {**gone, "status": "removed", "changes": [reason]}
                 retired.pop("rule_test_checks", None)
                 if "rules" in gone:
-                    retained = []
-                    for row in gone["rules"] or []:
-                        if row.get("label") == "observed" and row["text"] in (gone.get("rule_base") or []):
-                            retained.append(row)
-                        else:
-                            retained.append(_owner_rule(row))
-                    retired["rules"] = retained
+                    retired["rules"] = _retired_rules(gone)
                 merged.append(retired)
         cat["components"] = merged
         new_caps = [

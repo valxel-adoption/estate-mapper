@@ -89,6 +89,15 @@ def test_api_runs_jobs_and_answers_queries(estate, tmp_path):
         headers=AUTH,
     )
     assert mismatch.status_code == 422
+    for invalid in ("invalid", ["plain text"], [{"text": "rule", "tests": "bad"}]):
+        gone = {"id": "retired/component", "rules": invalid}
+        response = client.post(
+            "/v1/estate/catalog/draft",
+            json={"existing": {"retired": {"components": [gone]}}},
+            headers=AUTH,
+        )
+        assert response.status_code == 422
+        assert "retired/component" in response.json()["detail"]
     ready = client.post("/v1/readiness", json={"repo": "orders", "head": "0" * 40}, headers=AUTH).json()
     assert ready["ready"] is False and ready["checks"][0]["status"] == "fail"
     assert client.get("/v1/query/external", headers=AUTH).json() == {"systems": []}

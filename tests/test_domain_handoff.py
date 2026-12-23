@@ -63,9 +63,8 @@ def test_legacy_correction_has_no_invented_evidence(estate):
     old = {"id": "orders/orders", "commit": "original", "rules": [{"text": "Edited", "tests": [TEST]}]}
     existing = {"sales": {"domain": "sales", "components": [old]}}
     entry = catalog.draft(store, overrides=OWNERS, existing=existing)["catalogs"]["sales"]["components"][0]
-    assert entry["rules"] == [{"text": "Edited", "tests": [TEST], "origin": "owner"}]
-    assert entry["rules"][0]["text"] == "Edited"
-    assert entry["observed_rules"] == []
+    assert entry["rules"] == old["rules"]
+    assert entry["unattributed_rules"] == ["Edited"]
     assert entry["rule_test_checks"][0]["status"] == "unknown"
 
 
@@ -122,8 +121,8 @@ def test_three_way_rule_changes_and_unrelated_commit(estate):
     assert "observed_rules" not in changed
     same["rules"][0]["text"] = "owner correction"
     corrected = catalog.draft(store, overrides=OWNERS, existing=second)["catalogs"]["sales"]["components"][0]
-    assert corrected["rules"] == [{"text": "owner correction", "origin": "owner"}]
-    assert corrected["observed_rules"][0]["text"] == "orders now accepted"
+    assert corrected["rules"] == [{"text": "owner correction", "origin": "owner"}, *changed["rules"]]
+    assert "observed_rules" not in corrected
     assert corrected["changes"] == changed["changes"] and corrected["status"] == "changed"
 
 
@@ -194,3 +193,57 @@ def test_large_catalog_keeps_all_rules_and_only_repeats_disputed_observations(es
     updated = catalog.draft(store, overrides=OWNERS, existing=first)["catalogs"]["sales"]
     assert len(updated["components"][0]["observed_rules"]) == 1
     assert len(yaml.safe_dump(updated)) < 20000
+
+
+def mapped_rules(*texts, revision="a"):
+    return {
+        "id": "orders/orders",
+        "commit": revision,
+        "rule_base": list(texts),
+        "rules": [{"text": t, "label": "observed", "evidence": f"{revision}.java:1"} for t in texts],
+    }
+
+
+def test_edit_one_rule_while_another_changes_twice():
+    previous = mapped_rules("Limit is 100", "Refunds need a manager")
+    previous["rules"][0]["text"] = "Limit only warns"
+    for wording in ("A manager must approve refunds", "Refunds need no approval"):
+        current = mapped_rules("Limit is 100", wording)
+        previous = catalog._merge(current, previous)
+        assert previous["rules"] == [{"text": "Limit only warns", "origin": "owner"}, current["rules"][1]]
+        assert previous["observed_rules"] == [current["rules"][0]]
+
+
+def test_test_link_does_not_transfer_authorship_or_follow_rewording():
+    previous = mapped_rules("Limit is 100")
+    previous["rules"][0]["tests"] = [TEST]
+    same = catalog._merge(mapped_rules("Limit is 100", revision="b"), previous)
+    assert same["rules"][0]["tests"] == [TEST]
+    assert same["rules"][0]["evidence"] == "b.java:1"
+    for revision in ("c", "d"):
+        current = mapped_rules("Limit is 200", revision=revision)
+        same = catalog._merge(current, same)
+        assert same["rules"] == current["rules"]
+        assert same["previously_observed"] == [
+            {"text": "Limit is 100", "tests": [TEST], "label": "observed", "commit": "b", "evidence": "b.java:1"}
+        ]
+
+
+def test_legacy_matching_and_unknown_authorship_survive_multiple_remaps():
+    unknown = {"text": "Legacy wording", "evidence": "before.java:7"}
+    previous = {"id": "orders/orders", "rules": [{"text": "Match", "evidence": "before.java:1"}, unknown]}
+    for revision in ("a", "b"):
+        current = mapped_rules("Match", revision=revision)
+        previous = catalog._merge(current, previous)
+        assert previous["rules"] == [current["rules"][0], unknown]
+        assert "observed_rules" not in previous
+
+
+def test_deleted_rule_stays_deleted_while_new_observations_arrive():
+    old = mapped_rules("Deleted", "Original")
+    old["rules"].pop(0)
+    for revision in ("b", "c"):
+        new = mapped_rules("Deleted", "Original", "New", revision=revision)
+        old = catalog._merge(new, old)
+        assert old["rules"] == new["rules"][1:]
+        assert old["observed_rules"] == new["rules"][:1]

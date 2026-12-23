@@ -151,9 +151,15 @@ does not approve a business rule.
 Edit `rules` to correct the catalog. Leave `rule_base` alone. It holds the last mapped texts
 for comparison. A redraft updates untouched rules and marks approved entries `changed` when
 mapped text changes. Moving a source line or changing a commit alone does not require review.
-Corrections and additions get `origin: owner` without Mapper's citations. A blank list clears
-the owner's rules. When the lists differ, `observed_rules` contains the current observations
-not already present in `rules`. Legacy lists without a baseline are retained conservatively.
+Mapper compares each rule separately. Owner corrections and additions get `origin: owner`
+without Mapper's citations. Deleting a rule keeps that observation out of `rules` and puts it
+under `observed_rules` while it is still seen. Newly observed text enters `rules` independently.
+
+Linking tests does not change authorship. When a linked observation disappears or is reworded,
+`previously_observed` preserves its last citation, commit and test links as history. Review the
+new wording before linking tests to it. For legacy catalogs without a baseline, matching rules
+get current citations. Unmatched rows keep their original evidence and appear by text in
+`unattributed_rules` so subsequent drafts do not infer ownership.
 
 When a component disappears, pass its previous catalog to propose removal, even for the last
 component in a domain. An estate redraft with both assignments and the previous catalog warns
