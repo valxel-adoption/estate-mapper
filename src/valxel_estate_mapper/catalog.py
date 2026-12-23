@@ -219,7 +219,7 @@ def _entry(s: ComponentSummary, snap: RepoSnapshot, graph: SystemGraph, domain: 
         "slo": None,
         "owners": list(s.owners or snap.owners),
         "role": s.role,
-        "commit": snap.commit,
+        "commit": snap.component_commits.get(s.component, snap.commit),
         "responsibilities": [{"text": c.text, "evidence": _ev(c.evidence[0])} for c in s.responsibilities][:20],
         "domain_terms": s.domain_terms[:10],
         "provides": _provides(s, snap, graph, domain),
@@ -239,7 +239,16 @@ def _entry(s: ComponentSummary, snap: RepoSnapshot, graph: SystemGraph, domain: 
             }
             for c in s.capabilities
         ],
-        "rules": [{"text": c.text, "evidence": _ev(c.evidence[0])} for c in s.rules][:40],
+        "rules": [
+            {
+                "text": c.text,
+                "label": "observed",
+                "commit": snap.component_commits.get(s.component, snap.commit),
+                "evidence": _ev(c.evidence[0]),
+                "sources": [{"path": ev.path, "line": ev.line} for ev in c.evidence],
+            }
+            for c in s.rules
+        ],
         "risks": [{"text": c.text, "evidence": _ev(c.evidence[0])} for c in s.risks][:40],
         "table_access": {t: graph.table_access.get(t, {}).get(me, "unknown") for t in tables},
         "schedules": [{"name": x.name, "trigger": x.trigger, "evidence": _ev(x.evidence)} for x in s.schedules],
@@ -274,6 +283,18 @@ def _merge(new: dict, old: dict) -> dict:
     for k, v in old.items():  # fields an owner added that this module doesn't know about
         if k not in merged:
             merged[k] = v
+    # The domain owns its copy, including edits and explicit deletions. Show the complete
+    # current observation separately, even when the last rule disappeared.
+    merged.pop("observed_rules", None)
+    merged.pop("rule_test_checks", None)
+    if "rules" in old:
+        if not isinstance(old["rules"], list) or any(
+            not isinstance(rule, dict) or not isinstance(rule.get("text"), str) for rule in old["rules"]
+        ):
+            raise ValueError(f"{old['id']}: expected catalog rules with text")
+        merged["rules"] = [{"label": "observed", "commit": old.get("commit"), **rule} for rule in old["rules"]]
+        if merged["rules"] != new["rules"]:
+            merged["observed_rules"] = new["rules"]
     added = sorted(_fingerprint(new) - _fingerprint(old))
     removed = sorted(_fingerprint(old) - _fingerprint(new))
     merged.pop("changes", None)
@@ -282,6 +303,21 @@ def _merge(new: dict, old: dict) -> dict:
             merged["status"] = "changed"
         merged["changes"] = [f"+ {a}" for a in added] + [f"- {r}" for r in removed]
     return merged
+
+
+def _check_rule_tests(entry: dict, snap: RepoSnapshot, component: str) -> None:
+    """Owners link tests. A tracked file says nothing about the assertions or their result."""
+    known = set((snap.test_paths or {}).get(component, []))
+    checks = []
+    for rule in entry["rules"]:
+        paths = rule.get("tests", [])
+        if not isinstance(paths, list) or any(not isinstance(p, str) or not p.strip() for p in paths):
+            raise ValueError(f"{entry['id']}: rule tests must be a list of test file paths")
+        for path in paths:
+            status = "unknown" if snap.test_paths is None else "present" if path in known else "missing"
+            checks.append({"rule": rule["text"], "path": path, "commit": snap.commit, "status": status})
+    if checks:
+        entry["rule_test_checks"] = checks
 
 
 def _slug(name: str) -> str:
@@ -330,6 +366,7 @@ def draft(
 
     graph = estate_graph(store)
     snaps = {s.repo: s for s in store.snapshots()}
+    components = {_ident(c): c for c in graph.components}
     domain = {_ident(c): domain_for(c, prefix, overrides, owners_as_domains) for c in graph.components}
 
     domains: dict[str, dict] = {}
@@ -373,8 +410,21 @@ def draft(
             domains[dst]["used_by"][src] = domains[dst]["used_by"].get(src, 0) + 1
 
     for d, cat in catalogs.items():
-        old = {e["id"]: e for e in ((existing or {}).get(d) or {}).get("components", [])}
+        prior = (existing or {}).get(d) or {}
+        if prior.get("domain", d) != d:
+            raise ValueError(f"Existing catalog belongs to a different domain than {d}")
+        items = prior.get("components", [])
+        if not isinstance(items, list) or any(
+            not isinstance(e, dict) or not isinstance(e.get("id"), str) for e in items
+        ):
+            raise ValueError(f"Invalid components in existing catalog for {d}")
+        old = {e["id"]: e for e in items}
+        if len(old) != len(items):
+            raise ValueError(f"Duplicate component in existing catalog for {d}")
         merged = [_merge(e, old[e["id"]]) if e["id"] in old else e for e in cat["components"]]
+        for entry in merged:
+            summary = components[entry["id"]]
+            _check_rule_tests(entry, snaps[summary.repo], summary.component)
         for gone_id, gone in old.items():
             if gone_id not in {e["id"] for e in merged}:
                 merged.append({**gone, "status": "removed", "changes": ["- no longer in the estate graph"]})

@@ -83,6 +83,12 @@ def test_api_runs_jobs_and_answers_queries(estate, tmp_path):
         "/v1/estate/catalog/draft", json={"overrides": {"orders": "orders", "platform": "platform"}}, headers=AUTH
     ).json()
     assert set(draft["catalogs"]) == {"orders", "platform"}
+    mismatch = client.post(
+        "/v1/estate/catalog/draft",
+        json={"overrides": {"orders": "orders"}, "existing": {"orders": draft["catalogs"]["platform"]}},
+        headers=AUTH,
+    )
+    assert mismatch.status_code == 422
     ready = client.post("/v1/readiness", json={"repo": "orders", "head": "0" * 40}, headers=AUTH).json()
     assert ready["ready"] is False and ready["checks"][0]["status"] == "fail"
     assert client.get("/v1/query/external", headers=AUTH).json() == {"systems": []}

@@ -234,14 +234,17 @@ def create_app(
 
     @app.post("/v1/estate/catalog/draft", dependencies=[Depends(auth)])
     def draft_catalog(req: DraftRequest, e: E) -> dict[str, Any]:
-        return found(
-            catalog.draft,
-            e.store,
-            prefix=req.prefix,
-            overrides=req.overrides,
-            existing=req.existing,
-            owners_as_domains=req.owners_as_domains,
-        )
+        try:
+            return found(
+                catalog.draft,
+                e.store,
+                prefix=req.prefix,
+                overrides=req.overrides,
+                existing=req.existing,
+                owners_as_domains=req.owners_as_domains,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.post("/v1/estate/plan", dependencies=[Depends(auth)])
     def approved_plan(e: E, body: ApprovedPlanRequest) -> dict[str, Any]:

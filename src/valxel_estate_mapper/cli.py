@@ -158,6 +158,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     cat.add_argument("--compose", action="store_true", help="propose capabilities that span components (live)")
 
+    hand = sub.add_parser("handoff", help="print one domain's proposed catalog.yaml for owner review")
+    hand.add_argument("domain")
+    hand.add_argument("--store", required=True)
+    hand.add_argument("--overrides", required=True, help="approved component-to-domain YAML assignments")
+    source = hand.add_mutually_exclusive_group(required=True)
+    source.add_argument("--current", help="the domain's current catalog.yaml")
+    source.add_argument("--initial", action="store_true", help="this domain has no catalog yet")
+
     ready = sub.add_parser("ready", help="check whether a repo is ready for the tool to change it")
     ready.add_argument("repo")
     ready.add_argument("--store", required=True)
@@ -241,6 +249,34 @@ def main(argv: list[str] | None = None) -> int:
         print()
         return 0
 
+    if args.command == "handoff":
+        import yaml
+
+        try:
+            assignments = yaml.safe_load(Path(args.overrides).read_text())
+            if not isinstance(assignments, dict) or not assignments:
+                raise ValueError("Expected approved component assignments")
+            existing = {}
+            if args.current:
+                current = yaml.safe_load(Path(args.current).read_text())
+                if not isinstance(current, dict) or current.get("domain") != args.domain:
+                    raise ValueError("The current catalog must belong to the requested domain")
+                existing[args.domain] = current
+            store = _store(args.store)
+            live = {f"{c.repo}/{c.component}" for c in queries.estate_graph(store).components}
+            selected = {key for key, owner in assignments.items() if owner == args.domain}
+            if not selected or not selected <= live or args.domain == catalog.UNASSIGNED:
+                raise ValueError("Expected an explicit assignment to a mapped component for every entry")
+            # Do not fall back to the repo organization for unassigned components.
+            scoped = {key: assignments.get(key, catalog.UNASSIGNED) for key in live}
+            result = catalog.draft(store, overrides=scoped, existing=existing)
+            doc = result["catalogs"][args.domain]
+        except (OSError, yaml.YAMLError, queries.NotFound, ValueError, KeyError, TypeError, AttributeError) as exc:
+            print(f"Cannot draft handoff: {exc}", file=sys.stderr)
+            return 1
+        yaml.safe_dump(doc, sys.stdout, sort_keys=False, allow_unicode=True)
+        return 0
+
     if args.command == "catalog":
         import yaml
 
@@ -269,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
                 owners_as_domains=args.domains_from_owners,
                 composites=composites,
             )
-        except queries.NotFound as exc:
+        except (queries.NotFound, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         out = Path(args.out)

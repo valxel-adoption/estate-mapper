@@ -127,6 +127,34 @@ A redraft (`--existing`) keeps everything owners wrote. An approved entry stays 
 interfaces, calls and tables are unchanged; when they change it becomes `changed`, listing the
 differences, until an owner approves it again. Components gone from the graph become `removed`.
 
+### Hand off one domain to its owner
+
+Use the approved component assignments from the estate, for example
+`{"acme-orders/api/orders": "sales"}` in `owners.yaml`. Each key must identify a component.
+The handoff reads the local snapshot store and prints one proposed catalog. Use a separate
+output file so the current catalog stays intact if the command fails.
+
+```sh
+valxel-estate-mapper handoff sales --store .estate-mapper --overrides owners.yaml \
+  --initial > sales-proposal.yaml
+# On later runs, start from the owner's merged copy.
+valxel-estate-mapper handoff sales --store .estate-mapper --overrides owners.yaml \
+  --current ../sales-governance/catalog.yaml > sales-proposal.yaml
+```
+
+Review the proposal in the domain's governance repo as a change to `catalog.yaml`. The merged
+file is readable without Mapper. It includes rule text, the component revision and source locations.
+Mapper labels its inferences `observed`. Accepting a catalog does not approve a business rule.
+The owner can edit or remove entries from `rules`. On remap, `observed_rules` shows the full
+current set when it differs, including an empty list when the last observation disappeared.
+Review that difference before adopting any change. Only the owner updates the retained list.
+
+For a rule, the owner can add `tests: [src/test/java/OrderLimitTest.java]` using paths relative
+to the source repo. The next draft's `rule_test_checks` lists each file as `present` or `missing`
+in that component at the specified inventory commit. Older snapshots report `unknown` until
+remapped. A path check neither runs the test nor proves it covers the rule. Route usage alone
+never creates a test link.
+
 Before the tool takes a feature that changes a legacy repo, it asks for a readiness report.
 Each check passes, warns, fails or needs input, and a failed check names the task that fixes it,
 which becomes the feature's first task:
