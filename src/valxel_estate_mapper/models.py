@@ -487,6 +487,7 @@ class RepoSnapshot(BaseModel):
     components_discovered: list[str] = []  # every component in the repo, mapped or not yet
     component_commits: dict[str, str] = {}  # component -> commit its summary was mapped at
     component_trees: dict[str, str] = {}  # component -> git tree of its directory at that commit
+    repo_paths: list[str] | None = None  # tracked files at commit, absent in older snapshots
     test_files: dict[str, int] = {}  # component -> test files under its root
     declared: DeclaredContracts = Field(default_factory=lambda: DeclaredContracts())
     summaries: list[ComponentSummary] = []

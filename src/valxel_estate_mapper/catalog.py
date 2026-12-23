@@ -13,9 +13,8 @@ Domains come from the organization a repo sits in (one organization per domain),
 enterprise prefix stripped. In a monorepo, where one repo holds several domains, overrides place
 components by path ("acme/platform/services/payments/**": "payments"), and owners_as_domains takes
 each component's domain from the team CODEOWNERS gives its directory. A redraft
-keeps everything an owner wrote. An approved entry stays approved while its interfaces, calls and
-tables are unchanged; when they change it becomes `changed`, with the differences listed, until an
-owner approves it again.
+keeps owner edits. When interfaces, calls, tables or observed rule text change, an approved entry
+becomes `changed` with the differences listed until an owner approves it again.
 
 Each entry also lists the external systems the component reaches (third-party APIs, databases,
 queue managers, mail, file and directory servers, vendor SDKs) and how it is exposed outside the
@@ -26,6 +25,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+from collections import Counter
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -219,7 +219,7 @@ def _entry(s: ComponentSummary, snap: RepoSnapshot, graph: SystemGraph, domain: 
         "slo": None,
         "owners": list(s.owners or snap.owners),
         "role": s.role,
-        "commit": snap.commit,
+        "commit": snap.component_commits.get(s.component, snap.commit),
         "responsibilities": [{"text": c.text, "evidence": _ev(c.evidence[0])} for c in s.responsibilities][:20],
         "domain_terms": s.domain_terms[:10],
         "provides": _provides(s, snap, graph, domain),
@@ -239,7 +239,18 @@ def _entry(s: ComponentSummary, snap: RepoSnapshot, graph: SystemGraph, domain: 
             }
             for c in s.capabilities
         ],
-        "rules": [{"text": c.text, "evidence": _ev(c.evidence[0])} for c in s.rules][:40],
+        # The entry's component commit applies to every observation. Do not repeat
+        # the revision and the first source path on every line of a large catalog.
+        "rules": [
+            {
+                "text": c.text,
+                "label": "observed",
+                "evidence": _ev(c.evidence[0]),
+                **({"other_evidence": [_ev(ev) for ev in c.evidence[1:]]} if len(c.evidence) > 1 else {}),
+            }
+            for c in s.rules
+        ],
+        "rule_base": [c.text for c in s.rules],
         "risks": [{"text": c.text, "evidence": _ev(c.evidence[0])} for c in s.risks][:40],
         "table_access": {t: graph.table_access.get(t, {}).get(me, "unknown") for t in tables},
         "schedules": [{"name": x.name, "trigger": x.trigger, "evidence": _ev(x.evidence)} for x in s.schedules],
@@ -260,6 +271,119 @@ def _fingerprint(entry: dict) -> set[str]:
     )
 
 
+def _owner_rule(row: dict) -> dict:
+    # A copied observation's citation cannot support words the owner substituted.
+    fields = {"label", "commit", "sources", "evidence", "other_evidence"}
+    return {**{k: v for k, v in row.items() if k not in fields}, "origin": "owner"}
+
+
+def _rule_rows(entry: dict, field: str = "rules") -> list[dict]:
+    rows = entry.get(field)
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("text"), str) for r in rows):
+        raise ValueError(f"{entry['id']}: expected catalog rules with text")
+    for row in rows:
+        paths = row.get("tests")
+        if paths is not None and (
+            not isinstance(paths, list) or any(not isinstance(p, str) or not p.strip() for p in paths)
+        ):
+            raise ValueError(f"{entry['id']}: rule tests must be a list of test file paths")
+    return rows
+
+
+def _texts(entry: dict, field: str) -> list[str] | None:
+    texts = entry.get(field)
+    if texts is not None and (not isinstance(texts, list) or any(not isinstance(t, str) for t in texts)):
+        raise ValueError(f"{entry['id']}: expected {field} to contain rule texts")
+    return texts
+
+
+def _base(entry: dict) -> list[str] | None:
+    base = _texts(entry, "rule_base")
+    if base is None and "observed_rules" in entry:
+        return [r["text"] for r in _rule_rows(entry, "observed_rules")]
+    return base
+
+
+def _merge_rules(merged: dict, old: dict) -> list[str]:
+    """Reconcile individual claims. A test link says nothing about authorship."""
+    for key in ("observed_rules", "rule_test_checks", "unattributed_rules"):
+        merged.pop(key, None)
+    if "rules" not in old:
+        return []
+    rows, base = _rule_rows(old), _base(old)
+    before, after = Counter(base or []), Counter(merged["rule_base"])
+    unknown = set(_texts(old, "unattributed_rules") or [])
+    fresh = merged["rules"]
+    available: dict[str, list[dict]] = {}
+    for observation in reversed(fresh):
+        available.setdefault(observation["text"], []).append(observation)
+
+    kept, unresolved = [], []
+    history = list(_rule_rows(old, "previously_observed"))
+    remaining = before.copy()
+    mapper_fields = {"text", "label", "commit", "evidence", "sources", "other_evidence", "origin"}
+    for row in rows:
+        text = row["text"]
+        legacy = base is None or text in unknown
+        if not legacy and (row.get("origin") == "owner" or not remaining[text]):
+            kept.append(_owner_rule(row))
+            continue
+        if remaining[text]:
+            remaining[text] -= 1
+        if available.get(text):
+            annotations = {k: v for k, v in row.items() if k not in mapper_fields}
+            kept.append({**annotations, **available[text].pop()})
+        elif legacy:
+            # No baseline to prove an edit. Keep the original evidence and remember
+            # that ambiguity when this catalog is used as input on the next run.
+            kept.append(row)
+            unresolved.append(text)
+        elif row.get("tests"):
+            # Retain the last citation separately. Do not imply the new wording
+            # is covered by the same tests or that the old wording still applies.
+            history.append({"commit": old.get("commit"), **row, "label": "observed"})
+
+    # An observation removed by the owner stays outside the active list. New
+    # observations join it even when an unrelated rule was edited or deleted.
+    withheld = []
+    if base is None and not rows:
+        remaining = after.copy()
+    for observation in fresh:
+        text = observation["text"]
+        if not available[text]:
+            continue
+        current = available[text].pop()
+        if remaining[text]:
+            withheld.append(current)
+            remaining[text] -= 1
+        else:
+            kept.append(current)
+    merged["rules"] = kept
+    if withheld:
+        merged["observed_rules"] = withheld
+    if unresolved:
+        merged["unattributed_rules"] = unresolved
+    if history:
+        merged["previously_observed"] = history
+    if base is None:
+        return []
+    return [
+        *[f"+ rule: {t}" for t in sorted((after - before).elements())],
+        *[f"- rule: {t}" for t in sorted((before - after).elements())],
+    ]
+
+
+def _retired_rules(gone: dict) -> list[dict]:
+    base = _base(gone)
+    unknown = set(_texts(gone, "unattributed_rules") or [])
+    return [
+        row if base is None or row["text"] in base or row["text"] in unknown else _owner_rule(row)
+        for row in _rule_rows(gone)
+    ]
+
+
 def _merge(new: dict, old: dict) -> dict:
     merged = dict(new)
     for f in OWNER_FIELDS:
@@ -272,16 +396,28 @@ def _merge(new: dict, old: dict) -> dict:
         x["test_double"] = doubles.get(x["id"], x.get("test_double"))
     merged["capabilities"] = _merge_capabilities(new.get("capabilities", []), old.get("capabilities", []))
     for k, v in old.items():  # fields an owner added that this module doesn't know about
-        if k not in merged:
+        if k not in merged and k != "handoff_warning":
             merged[k] = v
+    rule_changes = _merge_rules(merged, old)
     added = sorted(_fingerprint(new) - _fingerprint(old))
     removed = sorted(_fingerprint(old) - _fingerprint(new))
     merged.pop("changes", None)
-    if added or removed:
+    if added or removed or rule_changes:
         if old.get("status") in ("approved", "changed"):
             merged["status"] = "changed"
-        merged["changes"] = [f"+ {a}" for a in added] + [f"- {r}" for r in removed]
+        merged["changes"] = [f"+ {a}" for a in added] + [f"- {r}" for r in removed] + rule_changes
     return merged
+
+
+def _check_rule_tests(entry: dict, snap: RepoSnapshot, known: set[str]) -> None:
+    """Owners link tests. A tracked file says nothing about the assertions or their result."""
+    checks = []
+    for rule in entry["rules"]:
+        for path in rule.get("tests") or []:
+            status = "unknown" if snap.repo_paths is None else "present" if path in known else "missing"
+            checks.append({"rule": rule["text"], "path": path, "commit": snap.commit, "status": status})
+    if checks:
+        entry["rule_test_checks"] = checks
 
 
 def _slug(name: str) -> str:
@@ -330,6 +466,7 @@ def draft(
 
     graph = estate_graph(store)
     snaps = {s.repo: s for s in store.snapshots()}
+    components = {_ident(c): c for c in graph.components}
     domain = {_ident(c): domain_for(c, prefix, overrides, owners_as_domains) for c in graph.components}
 
     domains: dict[str, dict] = {}
@@ -372,12 +509,40 @@ def draft(
             domains[src]["depends_on"][dst] = domains[src]["depends_on"].get(dst, 0) + 1
             domains[dst]["used_by"][src] = domains[dst]["used_by"].get(src, 0) + 1
 
+    # Retain the previous domain even when its last component moved or disappeared.
+    for d, prior in (existing or {}).items():
+        if prior.get("components"):
+            catalogs.setdefault(d, {"domain": d, "components": []})
+    paths = {repo: set(snap.repo_paths or []) for repo, snap in snaps.items()}
     for d, cat in catalogs.items():
-        old = {e["id"]: e for e in ((existing or {}).get(d) or {}).get("components", [])}
+        prior = (existing or {}).get(d) or {}
+        if prior.get("domain", d) != d:
+            raise ValueError(f"Existing catalog belongs to a different domain than {d}")
+        items = prior.get("components", [])
+        if not isinstance(items, list) or any(
+            not isinstance(e, dict) or not isinstance(e.get("id"), str) for e in items
+        ):
+            raise ValueError(f"Invalid components in existing catalog for {d}")
+        old = {e["id"]: e for e in items}
+        if len(old) != len(items):
+            raise ValueError(f"Duplicate component in existing catalog for {d}")
         merged = [_merge(e, old[e["id"]]) if e["id"] in old else e for e in cat["components"]]
+        for entry in merged:
+            summary = components[entry["id"]]
+            _check_rule_tests(entry, snaps[summary.repo], paths[summary.repo])
         for gone_id, gone in old.items():
             if gone_id not in {e["id"] for e in merged}:
-                merged.append({**gone, "status": "removed", "changes": ["- no longer in the estate graph"]})
+                reason = "- no longer in the estate graph"
+                if target := domain.get(gone_id):
+                    reason = f"- reassigned to {target}. Review owner corrections before transfer."
+                    destination = next(e for e in catalogs[target]["components"] if e["id"] == gone_id)
+                    warning = f"Reassigned from {d}. Ask the previous owner to review corrections."
+                    destination["handoff_warning"] = warning
+                retired = {**gone, "status": "removed", "changes": [reason]}
+                retired.pop("rule_test_checks", None)
+                if "rules" in gone:
+                    retired["rules"] = _retired_rules(gone)
+                merged.append(retired)
         cat["components"] = merged
         new_caps = [
             {"id": f"{d}#{_slug(c['name'])}", **c} for c in (composites or {}).get(d, [])

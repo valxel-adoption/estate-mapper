@@ -419,6 +419,7 @@ class Runner:
                     component_commits=commits,
                     component_trees=fingerprints,
                     test_files=_test_files(entries, inv),
+                    repo_paths=[e.path for e in entries],
                     declared=DeclaredContracts(
                         routes=sorted({f"{r.method} {r.path}" for r in contracts.routes}),
                         grpc=sorted({g.service for g in contracts.grpc_services}),
