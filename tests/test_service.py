@@ -47,6 +47,31 @@ def test_queries(mapped):
         queries.consumers_of(mapped, "NoSuchService")
 
 
+def test_caller_commits_belong_to_the_joined_components(mapped):
+    snap = mapped.get_snapshot("platform")
+    snap.component_commits = {"gateway": "a" * 40}
+    snap.commit = "b" * 40
+    mapped.put_snapshot(snap)
+    graph = Runner(mapped, StubClient()).rejoin()
+    snap.component_commits["gateway"] = "c" * 40
+    mapped.put_snapshot(snap)
+
+    def commits():
+        return {c["consumer"]: c["commit"] for c in queries.consumers_of(mapped, "PricingService")["consumers"]}
+
+    assert commits() == {"platform/gateway": "a" * 40, "platform/billing": "b" * 40}
+    for edge in graph.edges:
+        edge.evidence = []
+    mapped.save_estate(graph)
+    assert set(commits().values()) == {None}
+
+
+def test_pre_revision_graph_does_not_guess_caller_commit(mapped):
+    graph = mapped.get_estate()
+    mapped.save_estate(type(graph).model_validate(graph.model_dump(exclude={"component_commits"})))
+    assert all(c["commit"] is None for c in queries.consumers_of(mapped, "PricingService")["consumers"])
+
+
 def test_api_runs_jobs_and_answers_queries(estate, tmp_path):
     from valxel_estate_mapper.api import create_app
 

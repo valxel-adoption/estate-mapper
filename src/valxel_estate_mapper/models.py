@@ -469,6 +469,7 @@ class SystemGraph(BaseModel):
     externals: list[ExternalSystem] = []
     exposures: list[Exposure] = []
     built_at: datetime | None = None
+    component_commits: dict[str, str] = {}  # repo/component -> revision used for this graph
 
 
 class RepoSnapshot(BaseModel):
