@@ -247,3 +247,14 @@ def test_deleted_rule_stays_deleted_while_new_observations_arrive():
         old = catalog._merge(new, old)
         assert old["rules"] == new["rules"][1:]
         assert old["observed_rules"] == new["rules"][:1]
+
+
+def test_owner_note_stays_with_old_evidence_after_rewording():
+    previous = mapped_rules("Limit is 100", "Unannotated")
+    previous["rules"][0]["note"] = "Ask legal before changing"
+    merged = previous
+    for revision in ("b", "c"):
+        current = mapped_rules("Limit is 200", revision=revision)
+        merged = catalog._merge(current, merged)
+        assert merged["rules"] == current["rules"]
+        assert merged["previously_observed"] == [{"commit": "a", **previous["rules"][0]}]

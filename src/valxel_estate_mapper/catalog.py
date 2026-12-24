@@ -340,7 +340,7 @@ def _merge_rules(merged: dict, old: dict) -> list[str]:
             # that ambiguity when this catalog is used as input on the next run.
             kept.append(row)
             unresolved.append(text)
-        elif row.get("tests"):
+        elif row.keys() - mapper_fields:
             # Retain the last citation separately. Do not imply the new wording
             # is covered by the same tests or that the old wording still applies.
             history.append({"commit": old.get("commit"), **row, "label": "observed"})
