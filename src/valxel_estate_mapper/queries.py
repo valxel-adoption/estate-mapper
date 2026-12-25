@@ -93,6 +93,8 @@ def consumers_of(store: Store, target: str) -> dict[str, Any]:
         "consumers": [
             {
                 "consumer": e.source,
+                # Source revision only. Topic edges can also contain evidence from the target.
+                "commit": graph.component_commits.get(e.source) if e.evidence else None,
                 "provider": e.target,
                 "kind": e.kind.value,
                 "detail": e.detail,

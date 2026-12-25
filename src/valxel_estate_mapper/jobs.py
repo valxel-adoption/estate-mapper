@@ -240,10 +240,17 @@ class Runner:
             facts = list(runtime)
             if facts:
                 self.store.add_runtime(facts)
-            summaries = [s for snap in self.store.snapshots() for s in snap.summaries]
+            snapshots = self.store.snapshots()
+            summaries = [s for snap in snapshots for s in snap.summaries]
             # Runtime facts about components not in the estate yet are kept, and apply once both
             # ends have been mapped.
             graph = join(summaries, resolve_runtime(summaries, self.store.runtime()))
+            # Bind evidence to this join. A later snapshot may arrive before the next join.
+            graph.component_commits = {
+                f"{s.repo}/{s.component}": snap.component_commits.get(s.component, snap.commit)
+                for snap in snapshots
+                for s in snap.summaries
+            }
             graph.built_at = utcnow()
             self.store.save_estate(graph)
             return graph
