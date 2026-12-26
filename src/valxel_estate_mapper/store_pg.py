@@ -19,7 +19,6 @@ Pods share nothing else:
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import uuid
@@ -30,6 +29,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from .evidence import current
 from .models import ExtractRecord, ExtractStatus, Job, JobStage, RepoInventory, RepoSnapshot, RuntimeFact, SystemGraph
 from .store import _runtime_key
 
@@ -258,8 +258,8 @@ class PostgresStore:
         return [RuntimeFact.model_validate(b) for b in self._all("runtime")]
 
     def save_estate(self, graph: SystemGraph) -> None:
-        self._put("estate", "estate", json.loads(graph.model_dump_json()))
+        self._put("estate", "estate", graph.stored())
 
     def get_estate(self) -> SystemGraph | None:
         body = self._get("estate", "estate")
-        return SystemGraph.model_validate(body) if body else None
+        return current(SystemGraph.model_validate(body)) if body else None

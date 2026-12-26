@@ -19,6 +19,7 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Protocol
 
+from .evidence import current
 from .models import ExtractRecord, ExtractStatus, Job, RepoInventory, RepoSnapshot, RuntimeFact, SystemGraph
 
 
@@ -144,7 +145,7 @@ class InMemoryStore:
 
     def get_estate(self) -> SystemGraph | None:
         with self._lock:
-            return self.estate
+            return current(self.estate)
 
 
 class FileStore(InMemoryStore):
@@ -191,7 +192,7 @@ class FileStore(InMemoryStore):
             "inventories": lambda: {k: [i.model_dump(mode="json") for i in v] for k, v in self.invs.items()},
             "snapshots": lambda: [s.model_dump(mode="json") for s in self.snaps.values()],
             "runtime": lambda: [f.model_dump(mode="json") for f in self.runtime_facts.values()],
-            "estate": lambda: self.estate.model_dump(mode="json") if self.estate else None,
+            "estate": lambda: self.estate.stored() if self.estate else None,
         }
         for name in names:
             tmp = self._path(name).with_suffix(".tmp")

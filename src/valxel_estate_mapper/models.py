@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, StrictBool
 
 
 def utcnow() -> datetime:
@@ -458,6 +458,22 @@ class RuntimeFact(BaseModel):
     detail: str
     calls_per_min: float | None = None
     window: str
+    rate_basis: str = "unknown"
+
+
+class Observation(BaseModel):
+    source: Literal["jaeger", "otlp_file", "service_graph"]
+    observed_at: AwareDatetime
+    fetched_at: AwareDatetime
+    window: str = Field(pattern=r"^[1-9]\d*[mhd]$")
+    complete: StrictBool
+    facts: list[RuntimeFact] = Field(max_length=10_000)
+
+
+class SourceState(Observation):
+    pushed_at: AwareDatetime
+    last_complete: AwareDatetime | None = None
+    last_complete_push: AwareDatetime | None = None
 
 
 class SystemGraph(BaseModel):
@@ -468,7 +484,16 @@ class SystemGraph(BaseModel):
     unresolved_calls: list[Edge] = []
     externals: list[ExternalSystem] = []
     exposures: list[Exposure] = []
+    # Persist with the graph in a single write. Keep raw unresolved facts out of public graph responses.
+    observations: dict[str, SourceState] = Field(default_factory=dict, exclude=True)
     built_at: datetime | None = None
+
+    def stored(self) -> dict:
+        return {
+            **self.model_dump(mode="json"),
+            "observations": {k: v.model_dump(mode="json") for k, v in self.observations.items()},
+        }
+
     component_commits: dict[str, str] = {}  # repo/component -> revision used for this graph
 
 
@@ -554,6 +579,7 @@ class Job(BaseModel):
     counts: JobCounts = Field(default_factory=JobCounts)
     error: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
+    stage_started_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
 
