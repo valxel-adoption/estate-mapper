@@ -30,8 +30,9 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from . import telemetry
 from .models import ExtractRecord, ExtractStatus, Job, JobStage, RepoInventory, RepoSnapshot, RuntimeFact, SystemGraph
-from .store import _runtime_key
+from .store import FinishedAttempt, _runtime_key
 
 TERMINAL = (JobStage.DONE.value, JobStage.FAILED.value)
 INTERRUPTED = "interrupted: its Estate Mapper pod stopped mid-job; retry it"
@@ -138,11 +139,12 @@ class PostgresStore:
     def save_job(self, job: Job) -> None:
         running = job.stage.value not in TERMINAL
         with self._tx() as c:
-            c.execute(
+            saved = c.execute(
                 "INSERT INTO mapper_records (workspace, kind, key, body, lease_owner, lease_until) "
                 "VALUES (%s, 'job', %s, %s, %s, CASE WHEN %s THEN now() + make_interval(secs => %s) END) "
                 "ON CONFLICT (workspace, kind, key) DO UPDATE SET body = EXCLUDED.body, updated_at = now(), "
-                "lease_owner = EXCLUDED.lease_owner, lease_until = EXCLUDED.lease_until",
+                "lease_owner = EXCLUDED.lease_owner, lease_until = EXCLUDED.lease_until "
+                "WHERE NOT (mapper_records.body->>'stage' = ANY(%s)) RETURNING key",
                 (
                     self.workspace,
                     job.job_id,
@@ -150,13 +152,22 @@ class PostgresStore:
                     self.owner if running else None,
                     running,
                     self.lease_s,
+                    list(TERMINAL),
                 ),
-            )
+            ).fetchone()
         with self._running_lock:
+            if not saved:
+                self._running.discard(job.job_id)
+                raise FinishedAttempt(job.job_id)
             (self._running.add if running else self._running.discard)(job.job_id)
             if running and (self._beat is None or not self._beat.is_alive()):
                 self._beat = threading.Thread(target=self._heartbeat, daemon=True, name=f"lease-{self.workspace}")
                 self._beat.start()
+
+    def abandon(self, job_id: str) -> None:
+        """Stop renewing a job whose final write failed. A read sweep will reconcile it."""
+        with self._running_lock:
+            self._running.discard(job_id)
 
     def _heartbeat(self) -> None:
         """Renews this pod's leases while it has a job running here; stops when it has none."""
@@ -182,9 +193,12 @@ class PostgresStore:
             rows = c.execute(
                 "UPDATE mapper_records SET body = body || jsonb_build_object('stage', %s::text, 'error', %s::text, "
                 "'updated_at', to_jsonb(now())), lease_owner = NULL, lease_until = NULL, updated_at = now() "
-                "WHERE kind = 'job' AND lease_until < now() AND NOT (body->>'stage' = ANY(%s)) RETURNING key",
+                "WHERE kind = 'job' AND lease_until < now() AND NOT (body->>'stage' = ANY(%s)) "
+                "RETURNING EXTRACT(EPOCH FROM now() - (body->>'created_at')::timestamptz)",
                 (JobStage.FAILED.value, INTERRUPTED, list(TERMINAL)),
             ).fetchall()
+        for (seconds,) in rows:
+            telemetry.terminal("interrupted", float(seconds))
         return len(rows)
 
     def get_job(self, job_id: str) -> Job | None:

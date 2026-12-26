@@ -19,6 +19,7 @@ import contextvars
 import json
 import logging
 import os
+import traceback
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
@@ -152,12 +153,17 @@ class JsonFormatter(logging.Formatter):
             "time": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": "exception" if record.exc_info else record.getMessage(),
         }
         if tid := _trace_id():
             out["trace_id"] = tid
         if record.exc_info:
-            out["exception"] = self.formatException(record.exc_info)
+            kind, _, tb = record.exc_info
+            # Never format exceptions or source lines. Messages, arguments and paths may contain customer data.
+            out["exception"] = {
+                "type": kind.__name__ if kind else "Unknown",
+                "frames": [{"function": frame.f_code.co_name, "line": line} for frame, line in traceback.walk_tb(tb)],
+            }
         return json.dumps(out)
 
 
@@ -166,3 +172,22 @@ def json_logs(level: int = logging.INFO) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=level, handlers=[handler], force=True)
+
+
+def terminal(outcome: str, seconds: float, span: Any = None, **attrs: Any) -> None:
+    """Independent best-effort instruments. Never replace the job's exception with a telemetry error."""
+    from contextlib import suppress
+
+    with suppress(Exception):
+        if span is not None and outcome != "done":
+            from opentelemetry.trace import Status, StatusCode
+
+            span.set_status(Status(StatusCode.ERROR, outcome))
+        set_attrs(span, outcome=outcome, **attrs)
+    with suppress(Exception):
+        count("jobs", outcome=outcome)
+    with suppress(Exception):
+        record("job.duration", max(0.0, seconds), outcome=outcome)
+    if outcome == "interrupted":
+        with suppress(Exception):
+            count("interrupted")

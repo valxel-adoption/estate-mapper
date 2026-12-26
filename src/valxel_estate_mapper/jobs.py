@@ -59,7 +59,7 @@ from .planner import (
 )
 from .reduce import attach_repo_facts, component_for, component_for_path, join, resolve_runtime, summarize
 from .review import Reviewer
-from .store import Store
+from .store import FinishedAttempt, Store
 from .validate import normalize_route, validate
 
 log = logging.getLogger(__name__)
@@ -86,9 +86,7 @@ def fail_interrupted(store) -> int:
     job over the same repos only pays for what's left. A shared store (Postgres) fails only the jobs
     whose pod stopped renewing their lease: other pods' jobs are still running."""
     if hasattr(store, "sweep"):
-        n = store.sweep()
-        telemetry.count("interrupted", n)
-        return n
+        return store.sweep()
     n = 0
     for job in store.list_jobs():
         if job.stage not in (JobStage.DONE, JobStage.FAILED):
@@ -97,9 +95,12 @@ def fail_interrupted(store) -> int:
                 "interrupted: Estate Mapper restarted mid-job",
                 utcnow(),
             )
-            store.save_job(job)
+            try:
+                store.save_job(job)
+            except FinishedAttempt:
+                continue
+            telemetry.terminal("interrupted", (job.updated_at - job.created_at).total_seconds())
             n += 1
-    telemetry.count("interrupted", n)
     return n
 
 
@@ -179,21 +180,42 @@ class Runner:
             "estate_mapper.job", parent, job_id=job.job_id, data_class=job.data_class, repos=len(job.scope)
         ) as s:
             log.info("mapping job %s started: %d repos", job.job_id, len(job.scope))
-            self._run(job, runtime, credentials)
-            outcome = "failed" if job.stage == JobStage.FAILED else "done"
-            telemetry.set_attrs(
-                s,
-                outcome=outcome,
-                units=job.counts.units,
-                cached=job.counts.cached,
-                mapped=job.counts.mapped,
-                needs_review=job.counts.needs_review,
-                model_calls=job.counts.model_calls,
-                input_tokens=job.counts.input_tokens,
-                output_tokens=job.counts.output_tokens,
-            )
-        telemetry.count("jobs", outcome=outcome)
-        telemetry.record("job.duration", time.monotonic() - started, outcome=outcome)
+            outcome = "failed"
+            won = False
+            try:
+                self._run(job, runtime, credentials)
+                won = True
+                outcome = "failed" if job.stage == JobStage.FAILED else "done"
+            except FinishedAttempt:
+                # A lease sweep or an earlier worker already accounted for this attempt.
+                return self.store.get_job(job.job_id) or job
+            except Exception as exc:
+                job.stage, job.updated_at, job.error = JobStage.FAILED, utcnow(), type(exc).__name__
+                try:
+                    self.store.save_job(job)
+                    won = True
+                except FinishedAttempt:
+                    pass
+                except Exception:
+                    # No confirmed commit. Leave reconciliation to the durable store's lease sweep.
+                    if hasattr(self.store, "abandon"):
+                        self.store.abandon(job.job_id)
+                    log.exception("could not persist failed job")
+                raise
+            finally:
+                if won:
+                    telemetry.terminal(
+                        outcome,
+                        time.monotonic() - started,
+                        s,
+                        units=job.counts.units,
+                        cached=job.counts.cached,
+                        mapped=job.counts.mapped,
+                        needs_review=job.counts.needs_review,
+                        model_calls=job.counts.model_calls,
+                        input_tokens=job.counts.input_tokens,
+                        output_tokens=job.counts.output_tokens,
+                    )
         log.info(
             "mapping job %s %s: %d units, %d cached, %d mapped, %d need review",
             job.job_id,
