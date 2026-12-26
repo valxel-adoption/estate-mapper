@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import review, telemetry
+from . import evidence, review, telemetry
 from .extract import ExtractionClient, MapRequest, MapResponse
 from .gitutil import blobs, clone, ls_tree, resolve_commit, tree_shas
 from .inventory import inventory
@@ -159,7 +159,8 @@ class Runner:
         with lock:
             if repo is not None and stage is not None:
                 job.repos[repo] = stage
-            elif stage is not None:
+            elif stage is not None and stage != job.stage:
+                job.stage_started_at = utcnow()
                 job.stage = stage
             job.updated_at = utcnow()
             self.store.save_job(job)
@@ -234,7 +235,7 @@ class Runner:
             job.error = "; ".join(f"{k}: {v}" for k, v in sorted(failures.items()))[:1000]
         self._update(job, lock, JobStage.FAILED if failures else JobStage.DONE)
 
-    def rejoin(self, runtime: Iterable[RuntimeFact] = ()) -> SystemGraph:
+    def rejoin(self, runtime: Iterable[RuntimeFact] = (), *, refresh: evidence.Refresh | None = None) -> SystemGraph:
         """Rebuild the estate graph from every repo's latest snapshot. Cheap: no model calls."""
         with self.store.lock("estate"):  # across pods, with a shared store
             facts = list(runtime)
@@ -244,7 +245,14 @@ class Runner:
             summaries = [s for snap in snapshots for s in snap.summaries]
             # Runtime facts about components not in the estate yet are kept, and apply once both
             # ends have been mapped.
-            graph = join(summaries, resolve_runtime(summaries, self.store.runtime()))
+            old = self.store.get_estate()
+            sources = old.observations if old else {}
+            if refresh:
+                sources = evidence.merge(sources, refresh, utcnow())
+            if sources:
+                graph = evidence.build(summaries, sources, utcnow())
+            else:
+                graph = join(summaries, resolve_runtime(summaries, self.store.runtime()))
             # Bind evidence to this join. A later snapshot may arrive before the next join.
             graph.component_commits = {
                 f"{s.repo}/{s.component}": snap.component_commits.get(s.component, snap.commit)

@@ -143,8 +143,10 @@ class InMemoryStore:
             self.estate = graph
 
     def get_estate(self) -> SystemGraph | None:
+        from .evidence import current
+
         with self._lock:
-            return self.estate
+            return current(self.estate)
 
 
 class FileStore(InMemoryStore):
@@ -191,7 +193,7 @@ class FileStore(InMemoryStore):
             "inventories": lambda: {k: [i.model_dump(mode="json") for i in v] for k, v in self.invs.items()},
             "snapshots": lambda: [s.model_dump(mode="json") for s in self.snaps.values()],
             "runtime": lambda: [f.model_dump(mode="json") for f in self.runtime_facts.values()],
-            "estate": lambda: self.estate.model_dump(mode="json") if self.estate else None,
+            "estate": lambda: self.estate.stored() if self.estate else None,
         }
         for name in names:
             tmp = self._path(name).with_suffix(".tmp")
