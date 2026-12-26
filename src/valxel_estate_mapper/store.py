@@ -19,7 +19,6 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Protocol
 
-from .evidence import current
 from .models import ExtractRecord, ExtractStatus, Job, RepoInventory, RepoSnapshot, RuntimeFact, SystemGraph
 
 
@@ -144,6 +143,8 @@ class InMemoryStore:
             self.estate = graph
 
     def get_estate(self) -> SystemGraph | None:
+        from .evidence import current
+
         with self._lock:
             return current(self.estate)
 

@@ -29,7 +29,6 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from .evidence import current
 from .models import ExtractRecord, ExtractStatus, Job, JobStage, RepoInventory, RepoSnapshot, RuntimeFact, SystemGraph
 from .store import _runtime_key
 
@@ -261,5 +260,7 @@ class PostgresStore:
         self._put("estate", "estate", graph.stored())
 
     def get_estate(self) -> SystemGraph | None:
+        from .evidence import current
+
         body = self._get("estate", "estate")
         return current(SystemGraph.model_validate(body)) if body else None
