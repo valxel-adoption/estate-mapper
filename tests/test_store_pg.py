@@ -147,3 +147,27 @@ def test_extracts_and_snapshots_round_trip_and_supersede(pools, estate, tmp_path
     assert {r.cache_key for r in store.extracts_for(again.job_id)} == {r.cache_key for r in recs}
     repo = store.snapshots()[0].repo
     assert store.delete_snapshot(repo) and store.get_snapshot(repo) is None
+
+
+def test_read_sweep_accounts_once_and_rejects_late_completion(pools, monkeypatch):
+    from valxel_estate_mapper import telemetry
+    from valxel_estate_mapper.store import FinishedAttempt
+
+    seen = []
+    monkeypatch.setattr(telemetry, "terminal", lambda outcome, seconds: seen.append((outcome, seconds)))
+    workspace = ws()
+    writer = PostgresStore(pools[0], workspace, owner="gone")
+    reader = PostgresStore(pools[1], workspace, owner="reader")
+    job = new_job([])
+    writer.save_job(job)
+    with writer._running_lock:
+        writer._running.clear()
+    with writer._tx() as c:
+        c.execute("UPDATE mapper_records SET lease_until=now()-interval '1 minute' WHERE kind='job'")
+    assert reader.get_job(job.job_id).stage == JobStage.FAILED
+    assert reader.sweep() == 0
+    job.stage = JobStage.DONE
+    with pytest.raises(FinishedAttempt):
+        writer.save_job(job)
+    assert reader.get_job(job.job_id).error == INTERRUPTED
+    assert len(seen) == 1 and seen[0][0] == "interrupted" and seen[0][1] >= 0
