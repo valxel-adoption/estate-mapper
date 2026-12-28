@@ -19,7 +19,11 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Protocol
 
-from .models import ExtractRecord, ExtractStatus, Job, RepoInventory, RepoSnapshot, RuntimeFact, SystemGraph
+from .models import ExtractRecord, ExtractStatus, Job, JobStage, RepoInventory, RepoSnapshot, RuntimeFact, SystemGraph
+
+
+class FinishedAttempt(Exception):
+    """Another writer already committed this attempt's terminal state."""
 
 
 class Store(Protocol):
@@ -68,6 +72,9 @@ class InMemoryStore:
 
     def save_job(self, job: Job) -> None:
         with self._lock:
+            previous = self.jobs.get(job.job_id)
+            if previous and previous.stage in (JobStage.FAILED, JobStage.DONE):
+                raise FinishedAttempt(job.job_id)
             self.jobs[job.job_id] = job.model_copy(deep=True)
 
     def get_job(self, job_id: str) -> Job | None:
