@@ -28,7 +28,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import __version__, catalog, levels, planning, queries, readiness, telemetry
+from . import __version__, catalog, evidence, levels, planning, queries, readiness, telemetry
 from .jobs import Runner, new_job
 from .models import ExtractStatus, Job, RepoScope, RuntimeFact
 from .store import Store
@@ -223,9 +223,26 @@ def create_app(
         return found(queries.coverage, e.store)
 
     @app.post("/v1/estate/runtime", dependencies=[Depends(auth)])
-    def add_runtime(facts: RuntimeFacts, e: E) -> dict[str, Any]:
+    def add_runtime(facts: RuntimeFacts | evidence.Refresh, e: E, request: Request) -> dict[str, Any]:
+        if isinstance(facts, evidence.Refresh):
+            try:
+                with telemetry.span("estate_mapper.refresh", telemetry.extract(request.headers)) as span:
+                    graph = e.runner.rejoin(refresh=facts)
+                    n = sum(len(batch.facts) for batch in facts.sources)
+                    telemetry.set_attrs(span, facts=n, complete=all(b.complete for b in facts.sources))
+            except evidence.InvalidRefresh as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return {
+                "facts": n,
+                "edges": len(graph.edges),
+                "sources": evidence.status(graph.observations, evidence.utcnow()),
+            }
         graph = e.runner.rejoin(facts)
         return {"facts": len(facts), "edges": len(graph.edges)}
+
+    @app.get("/v1/estate/health", dependencies=[Depends(auth)])
+    def monitoring(e: E) -> dict[str, Any]:
+        return evidence.health_report(e.store)
 
     @app.delete("/v1/estate/repos/{repo:path}", status_code=204, dependencies=[Depends(auth)])
     def forget_repo(repo: str, e: E) -> None:

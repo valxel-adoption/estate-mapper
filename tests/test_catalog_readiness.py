@@ -7,9 +7,10 @@ import json
 import yaml
 
 from valxel_estate_mapper import catalog, cli
+from valxel_estate_mapper.evidence import Refresh
 from valxel_estate_mapper.extract import StubClient
 from valxel_estate_mapper.jobs import Runner, new_job
-from valxel_estate_mapper.models import EdgeKind, RepoScope, RuntimeFact, RuntimeStatus
+from valxel_estate_mapper.models import EdgeKind, Observation, RepoScope, RuntimeFact, RuntimeStatus, utcnow
 from valxel_estate_mapper.readiness import readiness
 from valxel_estate_mapper.store import InMemoryStore
 
@@ -140,6 +141,14 @@ def test_readiness_before_and_after_raising_the_repo(estate):
 
     entries[0]["status"] = "approved"
     adapter = {"name": "jenkins-orders", "capabilities": {"automated_rollback": True}}
+    report = readiness(store, "orders", catalog=entries, adapter=adapter)
+    assert report["ready"] is False
+    assert by_status(report)["edges_seen_at_runtime"] == "fail"  # legacy list has no observation clock
+    now = utcnow()
+    source = Observation(
+        source="jaeger", window="7d", observed_at=now, fetched_at=now, complete=True, facts=runtime_by_service_name()
+    )
+    runner.rejoin(refresh=Refresh(version=2, domain="orders", sources=[source]))
     report = readiness(store, "orders", catalog=entries, adapter=adapter)
     assert report["ready"] is True, report
     assert by_status(report) == {

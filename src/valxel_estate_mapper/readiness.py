@@ -25,6 +25,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from . import evidence
 from .catalog import _provides
 from .gitutil import GitError, trees_at
 from .models import EdgeKind, RuntimeStatus
@@ -191,6 +192,15 @@ _OBSERVABLE = {EdgeKind.HTTP, EdgeKind.GRPC, EdgeKind.TOPIC, EdgeKind.SOAP, Edge
 
 
 def _runtime(touched: set[str], graph) -> dict:
+    issues = evidence.unavailable(graph, touched)
+    if issues:
+        return _check(
+            "edges_seen_at_runtime",
+            FAIL,
+            "runtime evidence is stale, incomplete or undated",
+            "refresh the affected runtime sources",
+            issues,
+        )
     touching = [e for e in graph.edges if e.source in touched or e.target in touched]
     edges = [e for e in touching if e.kind in _OBSERVABLE]
     unobservable = [e for e in touching if e.kind not in _OBSERVABLE and e.kind != EdgeKind.MODULE]
