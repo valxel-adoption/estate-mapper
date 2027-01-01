@@ -429,6 +429,9 @@ def main(argv: list[str] | None = None) -> int:
 
             app = create_app(workspaces=Workspaces(Path(args.store), lambda st: Runner(st, _client(args.live))))
         else:
+            if args.host not in {"127.0.0.1", "::1", "localhost"}:
+                print("non-local serve requires --per-workspace or --database", file=sys.stderr)
+                return 2
             store = _store(args.store)
             app = create_app(store, Runner(store, _client(args.live)))
         uvicorn.run(app, host=args.host, port=args.port, log_config=None)  # the JSON logs above

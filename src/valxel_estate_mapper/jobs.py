@@ -23,6 +23,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -142,6 +143,7 @@ class Runner:
         than `batch_min` units, and the last retry round, go live). `reviewer`: check high-stakes
         claims and audit `audit_rate` of accepted units. `lessons`: owners' approved corrections
         for a repo, carried in its map prompt."""
+        self._check: Callable[[], None] = lambda: None
         self.store = store
         self.client = client
         self.retries = retries
@@ -155,6 +157,12 @@ class Runner:
         self.audit_rate = audit_rate
         self.lessons = lessons
         self._calls = threading.BoundedSemaphore(max(1, max_in_flight))
+
+    def guarded(self, check: Callable[[], None]) -> Runner:
+        """Bind the live approval to this job alone. Keep the shared model-call semaphore."""
+        runner = copy(self)
+        runner._check = check
+        return runner
 
     def _update(self, job: Job, lock: threading.Lock, stage: JobStage | None = None, repo: str | None = None) -> None:
         with lock:
@@ -184,6 +192,7 @@ class Runner:
             outcome = "failed"
             won = False
             try:
+                self._check()
                 self._run(job, runtime, credentials)
                 won = True
                 outcome = "failed" if job.stage == JobStage.FAILED else "done"
@@ -249,6 +258,7 @@ class Runner:
                     self._update(job, lock, JobStage.FAILED, repo=name)
         self._update(job, lock, JobStage.REDUCE)
         try:
+            self._check()
             self.rejoin(runtime)
         except Exception as exc:
             log.exception("mapping job %s: estate join failed", job.job_id)
@@ -260,6 +270,7 @@ class Runner:
     def rejoin(self, runtime: Iterable[RuntimeFact] = (), *, refresh: evidence.Refresh | None = None) -> SystemGraph:
         """Rebuild the estate graph from every repo's latest snapshot. Cheap: no model calls."""
         with self.store.lock("estate"):  # across pods, with a shared store
+            self._check()
             facts = list(runtime)
             if facts:
                 self.store.add_runtime(facts)
@@ -282,12 +293,19 @@ class Runner:
                 for s in snap.summaries
             }
             graph.built_at = utcnow()
+            self._check()
             self.store.save_estate(graph)
             return graph
 
-    def forget(self, repo: str) -> bool:
+    def forget(self, repo: str, authorize: Callable[[str], None] | None = None) -> bool:
         """Take a retired repo out of the estate. Its extracts stay cached."""
-        removed = self.store.delete_snapshot(repo)
+        with self.store.lock(f"repo:{repo}"):
+            if authorize:
+                snap = self.store.get_snapshot(repo)
+                if snap is None:
+                    return False
+                authorize(snap.source)
+            removed = self.store.delete_snapshot(repo)
         if removed:
             self.rejoin()
         return removed
@@ -316,6 +334,7 @@ class Runner:
         self, job: Job, scope: RepoScope, tmp: Path, lock: threading.Lock, credentials: dict[str, str] | None = None
     ) -> None:
         name, source = repo_name(scope), repo_source(scope)
+        self._check()
         known = self.store.get_snapshot(name)
         if known is not None and known.source != source:
             raise ValueError(
@@ -329,6 +348,7 @@ class Runner:
         entries = ls_tree(path, commit)
         with blobs(path) as reader:
             inv = inventory(path, name, commit, entries, reader)
+            self._check()
             self.store.save_inventory(job.job_id, inv)
             in_scope = _scoped(inv.components, scope.paths)
             trees = tree_shas(path, commit, [c.root for c in inv.components])
@@ -383,6 +403,7 @@ class Runner:
         with ThreadPoolExecutor(max_workers=max(1, min(self.workers, len(works) or 1))) as pool:
             for rec, w in pool.map(telemetry.bind(lambda w: (self._finish(job, w), w)), works):
                 telemetry.count("units", result=rec.status.value)
+                self._check()
                 self.store.put_extract(rec)
                 with lock:
                     job.counts.model_calls += w.calls
@@ -442,6 +463,7 @@ class Runner:
                     for k in kept
                     if k.component in current.component_trees
                 }
+            self._check()
             self.store.put_snapshot(
                 RepoSnapshot(
                     repo=name,
@@ -499,6 +521,7 @@ class Runner:
         while w.extract is None and w.attempts <= self.retries:
             w.req.errors = w.errors
             with self._calls, telemetry.span("estate_mapper.model_call", attempt=w.attempts + 1) as s:
+                self._check()
                 resp = self.client.extract(w.req)
                 telemetry.set_attrs(
                     s,
@@ -522,6 +545,7 @@ class Runner:
                 break
             for w in pending:
                 w.req.errors = w.errors
+            self._check()
             for w, resp in zip(pending, self.client.extract_batch([w.req for w in pending]), strict=True):
                 self._apply(w, resp, round_)
             round_ += 1
@@ -535,11 +559,13 @@ class Runner:
         rejected: list[str] = []
         reviewed = 0
         if extract is not None and self.reviewer is not None:
+            self._check()
             reviewed, rejected, tin, tout = review.check(
                 self.reviewer, review.high_stakes(extract, job.data_class), w.req.code
             )
             w.tokens_in, w.tokens_out = w.tokens_in + tin, w.tokens_out + tout
             if review.sampled(w.unit.cache_key, self.audit_rate):
+                self._check()
                 n, w.audit_rejected, tin, tout = review.check(self.reviewer, review.all_claims(extract), w.req.code)
                 w.audited = n
                 w.tokens_in, w.tokens_out = w.tokens_in + tin, w.tokens_out + tout
