@@ -5,6 +5,7 @@ import json
 import os
 from datetime import UTC, datetime
 from http.client import HTTPSConnection
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -34,6 +35,22 @@ def alerts(report, expected, stage_s, token_limit, recent_s, now, prices=None, c
     return problems
 
 
+def _headers() -> dict[str, str]:
+    """Load the current projected credential on every scheduled invocation."""
+    workspace = os.getenv("VALXEL_WORKSPACE")
+    token_path = os.getenv("VALXEL_ESTATE_MAPPER_TOKEN_FILE")
+    if workspace or token_path:
+        token = Path(os.environ["VALXEL_ESTATE_MAPPER_TOKEN_FILE"]).read_text().strip()
+        if not token:
+            raise ValueError("empty access token")
+    else:
+        token = os.environ["VALXEL_ESTATE_MAPPER_API_KEY"]
+    headers = {"Authorization": "Bearer " + token}
+    if workspace:
+        headers["X-Valxel-Workspace"] = workspace
+    return headers
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
@@ -49,9 +66,7 @@ def main():
         url = urlsplit(args.url)
         if url.scheme != "https" or not url.hostname or url.username:
             raise ValueError("expected an HTTPS endpoint")
-        headers = {"Authorization": "Bearer " + os.environ["VALXEL_ESTATE_MAPPER_API_KEY"]}
-        if workspace := os.getenv("VALXEL_WORKSPACE"):
-            headers["X-Valxel-Workspace"] = workspace
+        headers = _headers()
         conn = HTTPSConnection(url.hostname, url.port, timeout=15)
         try:
             conn.request("GET", url.path.rstrip("/") + "/v1/estate/health", headers=headers)

@@ -264,12 +264,17 @@ valxel-estate-mapper plan --store .estate-mapper --domain claims --program claim
 valxel-estate-mapper eval --live --confirmed-only --min-recall 0.8 --min-precision 0.8
 valxel-estate-mapper feedback export-evals --governance ../payments-governance --source acme/ledger=../ledger
 
-# The jobs API and the MCP tools
+# Standalone single-estate loopback only
 export VALXEL_ESTATE_MAPPER_API_KEY=... VALXEL_ESTATE_MAPPER_REPO_ROOT=/srv/repos
 valxel-estate-mapper serve --store /var/lib/estate-mapper --live
-# Served for the Valxel tool: one store per workspace under the root (X-Valxel-Workspace)
+# Shared serving requires signed credentials and live grants (below)
+export VALXEL_ESTATE_MAPPER_ISSUER=https://issuer.example VALXEL_ESTATE_MAPPER_ENVIRONMENT=prod
+export VALXEL_ESTATE_MAPPER_PUBLIC_KEY_FILE=/run/mapper/issuer.pem
+# Only for the local per-workspace file store
+export VALXEL_ESTATE_MAPPER_GRANTS_FILE=/run/mapper/grants.json
 valxel-estate-mapper serve --store /var/lib/estate-mapper --live --per-workspace
 # In the tool's cluster: the store in Postgres, so any pod serves any workspace
+export VALXEL_ESTATE_MAPPER_TOOL_CLIENT_ID=tool
 VALXEL_ESTATE_MAPPER_DATABASE_URL=postgresql://... valxel-estate-mapper serve --live
 valxel-estate-mapper mcp --store /var/lib/estate-mapper --programs /srv/estate-governance
 ```
@@ -279,10 +284,63 @@ the call graph between them in well under a second.
 
 ## Jobs API
 
-All routes but `/healthz` need `Authorization: Bearer $VALXEL_ESTATE_MAPPER_API_KEY`: the tool's own key for
-this service, kept in its secret store. Served with `--per-workspace`, every request also names its
-workspace in `X-Valxel-Workspace`; each workspace has its own store, so one customer's jobs, graph and
-drafts are never read through another's.
+Only `/healthz` is public among the service operations. Standalone loopback serving retains the
+local API key. In per-workspace and Postgres modes there is **no static-key fallback**. Provision
+the issuer's RSA public key (PEM, at least 2048 bits) on every
+replica. Serve and test the new clients and configuration together before switching traffic.
+Drain old pods and revoke the legacy key. Rotate the pinned key with a coordinated restart.
+
+Use a signed RS256 bearer token with exact `iss`, single `aud` of
+`urn:valxel:estate-mapper:<environment>`, integer `iat` and `exp` at most 300 seconds apart,
+`workspace`, `sub`, `client_id`, `grant_id` and space-separated `scope`. A supplied
+`X-Valxel-Workspace` must agree with the token. Optional `job_id` limits a credential to that
+job's routes. For the scheduled monitor, project a fresh estate.read token into
+`VALXEL_ESTATE_MAPPER_TOKEN_FILE` before each run. Give the runtime publisher only `runtime.publish` and a separate grant.
+
+### Shared grants in PostgreSQL
+
+In database mode every check reads the workspace's row in `mapper_grants` under forced row-level
+security. No mounted grants file is required or consulted. A database failure denies access.
+Only the configured tool client can administer grants, using a dedicated signed token with
+`scope=grants.manage`, signed workspace and the exact path grant ID. The issuer must restrict
+that scope to approved operations. This bootstrap credential needs no existing grant and cannot
+call data routes. No grant can confer management rights. Use HTTPS and restrict ingress to the tool.
+
+- `PUT /v1/grants/{grant_id}` accepts the inner object below **without workspace**. Supply the
+  grantee client, subject, expiry (Unix seconds), allowed scopes and approved repositories.
+  Identical retries return 204. For changes, withdraw the old grant and use a new ID (conflict 409).
+- `DELETE /v1/grants/{grant_id}` returns 204 and leaves a permanent tombstone in that workspace,
+  even when delivered ahead of PUT. Issuance and withdrawal retain caller and time in the row.
+  No tool database access is required. Confirm the withdrawal succeeded before relying on it.
+
+JWT validation tolerates 30 seconds of clock skew including up to 30 seconds after token expiry.
+Grant expiry and withdrawal have no grace period. Deploy with database schema permissions for
+the existing store initializer. Drain file-backed instances and issue fresh approved grants before
+cutover. Do not restore withdrawn permissions by switching back to a stale projection.
+
+### Local per-workspace file store only
+
+Example read-only grant projection for the standalone file store:
+
+```json
+{
+  "approval-17": {
+    "workspace": "acme", "client_id": "tool", "sub": "worker-7",
+    "expires": 1893456000,
+    "scopes": ["jobs.start", "jobs.read", "estate.read"],
+    "repos": ["https://github.com/acme/orders.git"]
+  }
+}
+```
+
+The grant limits job starts to exact approved repository strings. Reads cover the workspace
+unless bound to a job. Submission with runtime facts additionally requires `runtime.publish`.
+Deletion requires `estate.delete` and the snapshot source in the approved repos (ignore the Git URL suffix `.git`).
+Never reuse revoked grant IDs. Token expiry limits new requests. Accepted background jobs use the separately
+expiring grant, checked at dispatch, repository work, model batches, retries and publication.
+Withdrawal stops subsequent work at the next check after database commit or local file update. Already dispatched
+calls and previously retained maps are separate concerns. A missing grant source denies access.
+The operator must verify withdrawal across pods, key rotation and client cutover before rollout.
 
 In the tool's cluster the store is Postgres (`VALXEL_ESTATE_MAPPER_DATABASE_URL`, `store_pg.py`), so
 Estate Mapper is stateless and the tool runs as many pods as it has mappings (none when idle):

@@ -56,6 +56,26 @@ DO $$ BEGIN
       WITH CHECK (workspace = current_setting('mapper.workspace', true));
   END IF;
 END $$;
+CREATE TABLE IF NOT EXISTS mapper_grants (
+    workspace text NOT NULL,
+    grant_id text NOT NULL,
+    body jsonb,
+    issued_by jsonb,
+    issued_at timestamptz,
+    withdrawn_by jsonb,
+    withdrawn_at timestamptz,
+    PRIMARY KEY (workspace, grant_id),
+    CHECK ((body IS NULL) = (withdrawn_at IS NOT NULL))
+);
+ALTER TABLE mapper_grants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE mapper_grants FORCE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = 'mapper_grants'::regclass AND polname = 'one_workspace') THEN
+    CREATE POLICY one_workspace ON mapper_grants
+      USING (workspace = current_setting('mapper.workspace', true))
+      WITH CHECK (workspace = current_setting('mapper.workspace', true));
+  END IF;
+END $$;
 """
 
 
@@ -94,6 +114,33 @@ class PostgresStore:
         with self.pool.connection() as conn, conn.transaction():
             conn.execute("SELECT set_config('mapper.workspace', %s, true)", (self.workspace,))
             yield conn
+
+    def get_grant(self, grant_id: str) -> dict | None:
+        with self._tx() as c:
+            row = c.execute(
+                "SELECT body FROM mapper_grants WHERE workspace=%s AND grant_id=%s", (self.workspace, grant_id)
+            ).fetchone()
+            return row[0] if row else None
+
+    def change_grant(self, grant_id: str, body: dict | None, actor: dict) -> bool:
+        """Never recycle an ID, even if withdrawal arrives before the original PUT."""
+        with self._tx() as c:
+            if body is None:
+                c.execute(
+                    """INSERT INTO mapper_grants (workspace, grant_id, withdrawn_by, withdrawn_at)
+                    VALUES (%s,%s,%s,now()) ON CONFLICT (workspace,grant_id) DO UPDATE
+                    SET body=NULL, withdrawn_by=EXCLUDED.withdrawn_by, withdrawn_at=now()
+                    WHERE mapper_grants.withdrawn_at IS NULL""",
+                    (self.workspace, grant_id, Jsonb(actor)),
+                )
+                return True
+            row = c.execute(
+                """INSERT INTO mapper_grants (workspace,grant_id,body,issued_by,issued_at)
+                VALUES (%s,%s,%s,%s,now()) ON CONFLICT (workspace,grant_id) DO UPDATE
+                SET body=EXCLUDED.body WHERE mapper_grants.body=EXCLUDED.body RETURNING grant_id""",
+                (self.workspace, grant_id, Jsonb(body), Jsonb(actor)),
+            ).fetchone()
+            return row is not None
 
     def _put(self, kind: str, key: str, body: Any, conn: Any = None) -> None:
         sql = (

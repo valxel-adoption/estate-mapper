@@ -4,6 +4,7 @@ never stored or shown, domain map entries in the shape the tool reads, and plans
 from __future__ import annotations
 
 import base64
+import json
 import time
 
 import pytest
@@ -16,16 +17,18 @@ from valxel_estate_mapper.jobs import Runner, new_job, token_for
 from valxel_estate_mapper.models import RepoScope
 from valxel_estate_mapper.store import InMemoryStore
 
-KEY = "test-key"
+from .conftest import provision
+from .conftest import signed_headers as _h
+
+
+@pytest.fixture(autouse=True)
+def grants(monkeypatch, tmp_path):
+    return provision(monkeypatch, tmp_path, ("wrkspc-acme", "wrkspc-other"))
 
 
 def _client(tmp_path, repo_root):
     ws = Workspaces(tmp_path / "stores", lambda st: Runner(st, StubClient()))
-    return TestClient(create_app(workspaces=ws, api_key=KEY, repo_root=repo_root))
-
-
-def _h(workspace: str) -> dict:
-    return {"Authorization": f"Bearer {KEY}", "X-Valxel-Workspace": workspace}
+    return TestClient(create_app(workspaces=ws, api_key="legacy", repo_root=repo_root))
 
 
 def _wait(client, workspace, job_id):
@@ -57,12 +60,94 @@ def test_each_workspace_has_its_own_estate(estate, tmp_path):
     )
 
 
-def test_a_request_must_name_a_well_formed_workspace(tmp_path):
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"iss": "https://other.example"},
+        {"aud": "urn:valxel:estate-mapper:prod"},
+        {"aud": ["urn:valxel:estate-mapper:test", "other"]},
+        {"exp": 1},
+        {"exp": None},
+        {"exp": int(time.time()) + 5000},
+        {"iat": "now"},
+        {"client_id": ""},
+        {"sub": None},
+        {"workspace": "../escape"},
+        {"workspace": "Upper"},
+    ],
+)
+def test_token_contract(tmp_path, changes):
     c = _client(tmp_path, tmp_path)
-    assert c.get("/v1/jobs", headers={"Authorization": f"Bearer {KEY}"}).status_code == 400
-    assert c.get("/v1/jobs", headers=_h("../escape")).status_code == 400
-    assert c.get("/v1/jobs", headers=_h("Upper")).status_code == 400
-    assert c.get("/v1/jobs", headers={"X-Valxel-Workspace": "w"}).status_code == 401  # the key still comes first
+    assert c.get("/v1/jobs", headers=_h(**changes)).status_code == 401
+    assert not c.app.state.workspaces._open
+
+
+def test_workspace_and_client_bound_before_open(tmp_path):
+    c = _client(tmp_path, tmp_path)
+    assert c.get("/healthz").status_code == 200
+    for headers in ({}, {"Authorization": "Bearer legacy"}, {"Authorization": _h()["Authorization"] + "invalid"}):
+        assert c.get("/v1/jobs", headers=headers).status_code == 401
+    for headers in (
+        _h(client_id="other"),
+        _h(sub="other"),
+        _h(grant_id="grant-wrkspc-other"),
+        {**_h(), "X-Valxel-Workspace": "wrkspc-other"},
+    ):
+        for route in ("jobs", "jobs/id/inventory", "estate/graph"):
+            assert c.get("/v1/" + route, headers=headers).status_code == 403
+        assert c.delete("/v1/estate/repos/name", headers=headers).status_code == 403
+    assert not c.app.state.workspaces._open
+    assert c.get("/v1/jobs", headers={"Authorization": _h()["Authorization"]}).status_code == 200
+    assert list(c.app.state.workspaces._open) == ["wrkspc-acme"]
+
+
+def test_operation_and_job_limits(tmp_path):
+    c = _client(tmp_path, tmp_path)
+    read = _h(scope="jobs.read")
+    assert c.get("/v1/jobs", headers=read).status_code == 200
+    assert c.get("/v1/estate/graph", headers=read).status_code == 403
+    assert c.post("/v1/estate/runtime", headers=read, json=[]).status_code == 403
+    assert c.delete("/v1/estate/repos/x", headers=read).status_code == 403
+    body = {"scope": [{"repo": str(tmp_path / "unapproved")}]}
+    assert c.post("/v1/jobs", headers=read, json=body).status_code == 403
+    assert c.post("/v1/jobs", headers=_h(), json=body).status_code == 403
+    limited = _h(scope="jobs.read", job_id="one")
+    assert c.get("/v1/jobs/two", headers=limited).status_code == 403
+    assert c.get("/v1/jobs", headers=limited).status_code == 403
+    assert c.get("/v1/jobs", headers=read).json() == []
+
+
+def test_grant_changes_restrict_existing_token(tmp_path, grants):
+    c = _client(tmp_path, tmp_path)
+    headers = _h()
+    config = json.loads(grants.read_text())
+    entry = config["grant-wrkspc-acme"]
+    assert c.get("/v1/jobs", headers=headers).status_code == 200
+    entry["scopes"] = ["jobs.read"]
+    grants.write_text(json.dumps(config))
+    assert c.delete("/v1/estate/repos/x", headers=headers).status_code == 403
+    entry["expires"] = 1
+    grants.write_text(json.dumps(config))
+    assert c.get("/v1/jobs", headers=headers).status_code == 403
+    grants.unlink()
+    assert c.get("/v1/jobs", headers=headers).status_code == 403
+
+
+def test_withdrawal_between_dispatch_and_execution(tmp_path, grants, monkeypatch):
+    c = _client(tmp_path, tmp_path)
+    pending = []
+    monkeypatch.setattr(
+        "valxel_estate_mapper.api.ThreadPoolExecutor.submit", lambda self, fn, *args: pending.append((fn, args))
+    )
+    body = {"scope": [{"repo": str(tmp_path / "orders")}]}
+    result = c.post("/v1/jobs", headers=_h(scope="jobs.start"), json=body)
+    assert result.status_code == 202
+    grants.write_text("{}")
+    run, args = pending.pop()
+    with pytest.raises(PermissionError):
+        run(*args)
+    stored = c.app.state.workspaces.get("wrkspc-acme").store.get_job(result.json()["job_id"])
+    assert stored.stage == "failed"
 
 
 def test_the_token_for_a_repo_is_its_orgs():
@@ -180,3 +265,81 @@ def test_a_job_left_mid_run_is_failed_when_the_mapper_starts_again(tmp_path):
     assert "interrupted" in again.get_job(running.job_id).error
     assert again.get_job(done.job_id).stage == JobStage.DONE
     assert fail_interrupted(again) == 0
+
+
+@pytest.mark.parametrize("batch", [True, False])
+def test_approval_withdrawal_blocks_next_attempt(tmp_path, grants, monkeypatch, batch):
+    from types import SimpleNamespace
+
+    from valxel_estate_mapper.extract import MapResponse
+    from valxel_estate_mapper.jobs import _Work
+
+    client = StubClient()
+    calls = []
+
+    def withdraw(req):
+        calls.append(req)
+        grants.write_text("{}")
+        return MapResponse(None, "stub", error="try again")
+
+    monkeypatch.setattr(client, "extract", withdraw)
+    monkeypatch.setattr(client, "extract_batch", lambda reqs: [withdraw(r) for r in reqs])
+    c = _client(tmp_path, tmp_path)
+    pending = []
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "valxel_estate_mapper.api.ThreadPoolExecutor.submit", lambda self, fn, *args: pending.append(fn.__self__)
+        )
+        body = {"scope": [{"repo": str(tmp_path / "orders")}]}
+        assert c.post("/v1/jobs", headers=_h(scope="jobs.start"), json=body).status_code == 202
+    runner = pending.pop()
+    runner.batch, runner.batch_min, runner.retries, runner.client = batch, 1, 3, client
+    with pytest.raises(PermissionError):
+        runner._map([_Work(unit=None, req=SimpleNamespace(), model="stub")])
+    assert len(calls) == 1
+    assert c.post("/v1/estate/runtime", headers=_h(scope="runtime.publish"), json=[]).status_code == 403
+
+
+def test_delete_uses_snapshot_source(tmp_path, grants):
+    from valxel_estate_mapper.models import RepoSnapshot
+
+    c = _client(tmp_path, tmp_path)
+    store = c.app.state.workspaces.get("wrkspc-acme").store
+    source = "https://github.com/acme/orders"
+    store.put_snapshot(RepoSnapshot(repo="acme/orders", source=source, commit="abc", job_id="one"))
+    path = "/v1/estate/repos/acme/orders"
+    assert c.delete(path, headers=_h()).status_code == 403
+    assert store.get_snapshot("acme/orders")
+    config = json.loads(grants.read_text())
+    config["grant-wrkspc-acme"]["repos"] = [source + ".git"]
+    grants.write_text(json.dumps(config))
+    assert c.delete(path, headers=_h()).status_code == 204
+
+
+def test_recheck_before_runtime_save(monkeypatch):
+    from contextlib import contextmanager
+
+    store = InMemoryStore()
+    granted = True
+
+    @contextmanager
+    def lock(name):
+        nonlocal granted
+        granted = False
+        yield
+
+    def check():
+        if not granted:
+            raise PermissionError
+
+    monkeypatch.setattr(store, "lock", lock)
+    monkeypatch.setattr(store, "add_runtime", lambda facts: pytest.fail("saved after withdrawal"))
+    with pytest.raises(PermissionError):
+        Runner(store, StubClient()).guarded(check).rejoin([object()])
+
+
+def test_clock_leeway(tmp_path):
+    c = _client(tmp_path, tmp_path)
+    now = int(time.time())
+    for offset, expected in ((5, 200), (60, 401), (-125, 200), (-180, 401)):
+        assert c.get("/v1/jobs", headers=_h(iat=now + offset, exp=now + offset + 120)).status_code == expected

@@ -23,8 +23,6 @@ if URL:
     from valxel_estate_mapper.models import JobStage, RepoScope
     from valxel_estate_mapper.store_pg import INTERRUPTED, PostgresStore, open_pool
 
-KEY = "test-key"
-
 
 @pytest.fixture
 def pools():
@@ -38,20 +36,30 @@ def ws() -> str:
     return f"wrkspc-{uuid.uuid4().hex[:8]}"
 
 
-def _h(workspace: str) -> dict:
-    return {"Authorization": f"Bearer {KEY}", "X-Valxel-Workspace": workspace}
-
-
 def _pod(pool, owner, repo_root):
     workspaces = Workspaces(
         None, lambda st: Runner(st, StubClient()), make_store=lambda w: PostgresStore(pool, w, owner=owner)
     )
-    return TestClient(create_app(workspaces=workspaces, api_key=KEY, repo_root=repo_root))
+    return TestClient(create_app(workspaces=workspaces, repo_root=repo_root))
 
 
-def test_a_job_started_on_one_pod_is_read_on_another_and_stays_in_its_workspace(pools, estate, tmp_path):
-    a, b = _pod(pools[0], "pod-a", tmp_path), _pod(pools[1], "pod-b", tmp_path)
+def test_a_job_started_on_one_pod_is_read_on_another_and_stays_in_its_workspace(
+    pools, estate, tmp_path, mapper_credentials, monkeypatch
+):
     mine, other = ws(), ws()
+    _h = mapper_credentials(mine, other)
+    monkeypatch.setenv("VALXEL_ESTATE_MAPPER_TOOL_CLIENT_ID", "tool")
+    monkeypatch.delenv("VALXEL_ESTATE_MAPPER_GRANTS_FILE")
+    a, b = _pod(pools[0], "pod-a", tmp_path), _pod(pools[1], "pod-b", tmp_path)
+    for w in (mine, other):
+        approval = dict(
+            sub="worker",
+            client_id="tool",
+            expires=int(time.time()) + 600,
+            scopes=["jobs.start", "jobs.read", "estate.read"],
+            repos=[str(estate["orders"]), str(estate["platform"])],
+        )
+        assert a.put(f"/v1/grants/grant-{w}", headers=_h(w, scope="grants.manage"), json=approval).status_code == 204
     body = {
         "scope": [{"repo": str(estate["orders"])}, {"repo": str(estate["platform"])}],
         "credentials": {"github.com/acme": "ghs_secret"},
@@ -171,3 +179,88 @@ def test_read_sweep_accounts_once_and_rejects_late_completion(pools, monkeypatch
         writer.save_job(job)
     assert reader.get_job(job.job_id).error == INTERRUPTED
     assert len(seen) == 1 and seen[0][0] == "interrupted" and seen[0][1] >= 0
+
+
+def test_grants_across_pods(pools, tmp_path, mapper_credentials, monkeypatch):
+    from valxel_estate_mapper.access import Access
+
+    mine, other = ws(), ws()
+    h = mapper_credentials(mine, other)
+    monkeypatch.setenv("VALXEL_ESTATE_MAPPER_TOOL_CLIENT_ID", "tool")
+    a, b = _pod(pools[0], "a", tmp_path), _pod(pools[1], "b", tmp_path)
+    gid = f"grant-{mine}"
+    route = f"/v1/grants/{gid}"
+    approval = dict(
+        sub="worker",
+        client_id="tool",
+        expires=int(time.time()) + 600,
+        scopes=["jobs.start", "jobs.read"],
+        repos=["orders"],
+    )
+    manage = h(mine, scope="grants.manage")
+    # The file fixture grants both workspaces access. Database mode must ignore it.
+    assert b.get("/v1/jobs", headers=h(mine)).status_code == 403
+    for headers in (
+        h(mine),
+        h(mine, scope="grants.manage", client_id="publisher"),
+        h(mine, scope="grants.manage jobs.read"),
+        h(mine, scope="grants.manage", grant_id="different"),
+        {**manage, "X-Valxel-Workspace": other},
+    ):
+        assert a.put(route, headers=headers, json=approval).status_code == 403
+        assert a.delete(route, headers=headers).status_code == 403
+    for invalid in (dict(workspace=other), dict(scopes=["grants.manage"]), dict(expires=1)):
+        assert a.put(route, headers=manage, json={**approval, **invalid}).status_code == 422
+    for _ in range(2):
+        assert a.put(route, headers=manage, json=approval).status_code == 204
+    assert a.put(route, headers=manage, json={**approval, "sub": "another"}).status_code == 409
+    assert b.get("/v1/jobs", headers=manage).status_code == 403
+    assert b.get("/v1/jobs", headers=h(other, grant_id=gid)).status_code == 403
+    assert b.get("/v1/jobs", headers=h(mine)).status_code == 200
+    with PostgresStore(pools[1], other)._tx() as conn:
+        assert conn.execute("SELECT grant_id FROM mapper_grants WHERE grant_id=%s", (gid,)).fetchone() is None
+    other_manager = h(other, grant_id=gid, scope="grants.manage")
+    assert a.delete(route, headers=other_manager).status_code == 204
+    assert a.put(route, headers=other_manager, json=approval).status_code == 409
+    running = Access(b.app.state.workspaces.make_store, gid, mine, "tool", "worker", frozenset({"jobs.start"}))
+    running.check({"jobs.start"}, ("orders",))
+    for _ in range(2):
+        assert a.delete(route, headers=manage).status_code == 204
+    with pytest.raises(PermissionError):
+        running.check({"jobs.start"}, ("orders",))
+    assert b.get("/v1/jobs", headers=h(mine)).status_code == 403
+    assert a.put(route, headers=manage, json=approval).status_code == 409
+    with PostgresStore(pools[1], mine)._tx() as conn:
+        row = conn.execute("SELECT issued_by,withdrawn_by,body FROM mapper_grants WHERE grant_id=%s", (gid,)).fetchone()
+        assert row[0] == row[1] == {"sub": "worker", "client_id": "tool"}
+        assert row[2] is None
+
+    def unavailable(*args):
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(PostgresStore, "get_grant", unavailable)
+    assert b.get("/v1/jobs", headers=h(mine)).status_code == 403
+
+
+def test_withdrawal_on_another_pod_stops_queued_job(pools, tmp_path, mapper_credentials, monkeypatch):
+    workspace = ws()
+    h = mapper_credentials(workspace)
+    monkeypatch.setenv("VALXEL_ESTATE_MAPPER_TOOL_CLIENT_ID", "tool")
+    issuer, worker = _pod(pools[0], "issuer", tmp_path), _pod(pools[1], "worker", tmp_path)
+    manage = h(workspace, scope="grants.manage")
+    route = f"/v1/grants/grant-{workspace}"
+    repo = str(tmp_path / "orders")
+    approval = dict(sub="worker", client_id="tool", expires=int(time.time()) + 600, scopes=["jobs.start"], repos=[repo])
+    assert issuer.put(route, headers=manage, json=approval).status_code == 204
+    pending = []
+    monkeypatch.setattr(
+        "valxel_estate_mapper.api.ThreadPoolExecutor.submit", lambda self, fn, *args: pending.append((fn, args))
+    )
+    result = worker.post("/v1/jobs", headers=h(workspace, scope="jobs.start"), json={"scope": [{"repo": repo}]})
+    assert result.status_code == 202
+    assert issuer.delete(route, headers=manage).status_code == 204
+    run, args = pending.pop()
+    with pytest.raises(PermissionError):
+        run(*args)
+    stored = PostgresStore(pools[0], workspace).get_job(result.json()["job_id"])
+    assert stored.stage == JobStage.FAILED and stored.error == "PermissionError"

@@ -119,20 +119,38 @@ def test_independent_monitor_evaluates_missed_runs_stalls_cost_and_recovery():
     )
 
 
-def test_workspace_and_legacy_isolation(tmp_path):
+def test_workspace_and_legacy_isolation(tmp_path, mapper_credentials):
     from fastapi.testclient import TestClient
 
     from valxel_estate_mapper.api import Workspaces, create_app
     from valxel_estate_mapper.extract import StubClient
     from valxel_estate_mapper.jobs import Runner
 
+    headers = mapper_credentials("one", "two")
     client = TestClient(
         create_app(workspaces=Workspaces(tmp_path, lambda store: Runner(store, StubClient())), api_key="k")
     )
-    auth = {"Authorization": "Bearer k", "X-Valxel-Workspace": "one"}
+    auth = headers("one")
     url = "/v1/estate/runtime"
     assert client.post(url, json=batch("shop", utcnow()).model_dump(mode="json"), headers=auth).status_code == 200
     assert client.get("/v1/estate/health", headers=auth).json()["sources"]
     auth["X-Valxel-Workspace"] = "two"
+    assert client.post(url, json=[], headers=auth).status_code == 403
+    auth = headers("two")
     assert client.post(url, json=[], headers=auth).status_code == 200
     assert not client.get("/v1/estate/health", headers=auth).json()["sources"]
+
+
+def test_monitor_reloads_projected_credential(tmp_path, monkeypatch):
+    from valxel_estate_mapper.monitor import _headers
+
+    monkeypatch.setenv("VALXEL_WORKSPACE", "one")
+    monkeypatch.setenv("VALXEL_ESTATE_MAPPER_API_KEY", "legacy")
+    monkeypatch.delenv("VALXEL_ESTATE_MAPPER_TOKEN_FILE", raising=False)
+    with pytest.raises(KeyError):
+        _headers()
+    path = tmp_path / "token"
+    monkeypatch.setenv("VALXEL_ESTATE_MAPPER_TOKEN_FILE", str(path))
+    for token in ("first", "next"):
+        path.write_text(token + "\n")
+        assert _headers() == {"Authorization": f"Bearer {token}", "X-Valxel-Workspace": "one"}

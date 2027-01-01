@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import json
 import subprocess
+import time
 from pathlib import Path
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 ORDERS_CONTROLLER = """package com.acme.orders;
 
@@ -114,3 +119,59 @@ def estate(tmp_path: Path) -> dict[str, Path]:
         },
     )
     return {"orders": orders, "platform": platform}
+
+
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+SCOPES = "jobs.start jobs.read estate.read estate.delete runtime.publish"
+
+
+def provision(monkeypatch, tmp_path, workspaces):
+    key = tmp_path / "test.pem"
+    key.write_bytes(KEY.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo))
+    path = tmp_path / "grants.json"
+    path.write_text(
+        json.dumps(
+            {
+                f"grant-{ws}": dict(
+                    workspace=ws,
+                    sub="worker",
+                    client_id="tool",
+                    expires=int(time.time()) + 600,
+                    scopes=SCOPES.split(),
+                    repos=[str(tmp_path / repo) for repo in ("orders", "platform")],
+                )
+                for ws in workspaces
+            }
+        )
+    )
+    for name, value in dict(
+        ISSUER="https://issuer.example", ENVIRONMENT="test", PUBLIC_KEY_FILE=str(key), GRANTS_FILE=str(path)
+    ).items():
+        monkeypatch.setenv("VALXEL_ESTATE_MAPPER_" + name, value)
+    return path
+
+
+def signed_headers(workspace: str = "wrkspc-acme", **overrides) -> dict:
+    now = int(time.time())
+    claims = dict(
+        iss="https://issuer.example",
+        aud="urn:valxel:estate-mapper:test",
+        sub="worker",
+        client_id="tool",
+        workspace=workspace,
+        iat=now,
+        exp=now + 120,
+        scope=SCOPES,
+        grant_id=f"grant-{workspace}",
+    )
+    token = jwt.encode({**claims, **overrides}, KEY, algorithm="RS256")
+    return {"Authorization": f"Bearer {token}", "X-Valxel-Workspace": workspace}
+
+
+@pytest.fixture
+def mapper_credentials(monkeypatch, tmp_path):
+    def issue(*workspaces):
+        provision(monkeypatch, tmp_path, workspaces)
+        return signed_headers
+
+    return issue

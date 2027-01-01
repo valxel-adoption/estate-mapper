@@ -18,7 +18,8 @@ RUN pip install --no-cache-dir ".[service,live,postgres,telemetry]"
 USER mapper
 VOLUME ["/data"]
 EXPOSE 8080
-# VALXEL_ESTATE_MAPPER_API_KEY, VALXEL_LLM_GATEWAY_URL and VALXEL_LLM_GATEWAY_API_KEY come from the
+# Shared mode requires issuer, environment, public key and grants (README).
+# VALXEL_LLM_GATEWAY_URL and VALXEL_LLM_GATEWAY_API_KEY come from the
 # deployment's secret store; VALXEL_ESTATE_MAPPER_REPO_ROOT if local repositories are mounted. With
 # VALXEL_ESTATE_MAPPER_DATABASE_URL (the service, in the tool's cluster) the store is Postgres and /data is
 # scratch only: any pod serves any workspace. Without it, the store is files under /data.
